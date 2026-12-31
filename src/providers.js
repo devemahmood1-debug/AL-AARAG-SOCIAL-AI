@@ -6,8 +6,8 @@ async function requestJson(url, options) {
   try {
     const response = await fetch(url, { ...options, signal: controller.signal });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const detail = body?.error?.message || body?.message || `HTTP ${response.status}`;
+    if (!response.ok || body?.success === false) {
+      const detail = body?.error?.message || body?.errors?.[0]?.message || body?.message || `HTTP ${response.status}`;
       throw new Error(`Provider request failed (${response.status}): ${String(detail).slice(0, 240)}`);
     }
     return body;
@@ -33,33 +33,34 @@ function extractCohere(body) {
   return content.filter(item => item.type === 'text' || typeof item.text === 'string').map(item => item.text || '').join('').trim();
 }
 
+function extractGroq(body) {
+  const content = body?.choices?.[0]?.message?.content;
+  if (typeof content === 'string') return content.trim();
+  if (Array.isArray(content)) return content.map(part => typeof part === 'string' ? part : part?.text || '').join('').trim();
+  return '';
+}
+
 export async function generateReply({ env, agent, systemPrompt, userPrompt, maxOutputTokens }) {
   const maxTokens = Math.max(64, Math.min(220, Number(maxOutputTokens) || 160));
   const configuredTemperature = Number(env.MODEL_TEMPERATURE);
-  const temperature = Number.isFinite(configuredTemperature)
-    ? Math.max(0, Math.min(1.2, configuredTemperature))
-    : 0.82;
-  if (agent.provider === 'grok') {
-    const key = requireValue(env.GROK_API_KEY, 'GROK_API_KEY');
-    const model = requireValue(env.GROK_MODEL, 'GROK_MODEL');
-    const body = await requestJson('https://api.grok.com/v1/responses', {
+  const temperature = Number.isFinite(configuredTemperature) ? Math.max(0, Math.min(1.2, configuredTemperature)) : 0.82;
+
+  if (agent.provider === 'groq') {
+    const key = requireValue(env.GROQ_API_KEY, 'GROQ_API_KEY');
+    const model = requireValue(env.GROQ_MODEL, 'GROQ_MODEL');
+    const body = await requestJson('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model,
-        input: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
-        max_output_tokens: maxTokens,
-        store: false
+        messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
+        max_completion_tokens: maxTokens,
+        temperature,
+        stream: false
       })
     });
-    const text = (body?.output || [])
-      .filter(item => item.type === 'message' || Array.isArray(item.content))
-      .flatMap(item => item.content || [])
-      .filter(part => part.type === 'output_text' || typeof part.text === 'string')
-      .map(part => part.text || '')
-      .join('')
-      .trim();
-    if (!text) throw new Error('Grok returned an empty response');
+    const text = extractGroq(body);
+    if (!text) throw new Error('Groq returned an empty response');
     return { text, usage: body.usage || null };
   }
 
@@ -100,16 +101,25 @@ export async function generateReply({ env, agent, systemPrompt, userPrompt, maxO
   }
 
   if (agent.provider === 'cloudflare') {
-    if (!env.AI || typeof env.AI.run !== 'function') throw new Error('Cloudflare Workers AI binding is missing');
+    const token = requireValue(env.CLOUDFLARE_API_TOKEN, 'CLOUDFLARE_API_TOKEN');
+    const accountId = requireValue(env.CLOUDFLARE_ACCOUNT_ID, 'CLOUDFLARE_ACCOUNT_ID');
     const model = requireValue(env.CLOUDFLARE_MODEL, 'CLOUDFLARE_MODEL');
-    const body = await env.AI.run(model, {
-      messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
-      max_completion_tokens: maxTokens,
-      temperature
-    });
-    const text = body?.response || body?.result?.response || body?.output?.[0]?.content?.[0]?.text;
+    if (!/^[a-zA-Z0-9@._/-]+$/.test(model)) throw new Error('CLOUDFLARE_MODEL contains invalid characters');
+    const body = await requestJson(
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
+          max_tokens: maxTokens,
+          temperature
+        })
+      }
+    );
+    const text = body?.result?.response || body?.result?.output?.[0]?.content?.[0]?.text;
     if (typeof text !== 'string' || !text.trim()) throw new Error('Cloudflare AI returned an empty response');
-    return { text: text.trim(), usage: body?.usage || null };
+    return { text: text.trim(), usage: body?.result?.usage || null };
   }
 
   throw new Error(`Unsupported provider: ${agent.provider}`);
