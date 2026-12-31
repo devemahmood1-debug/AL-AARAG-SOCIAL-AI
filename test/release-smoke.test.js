@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AGENTS } from '../src/config.js';
 import { selectAgents, makeContextPrompt } from '../src/guards.js';
-import { claimInboundUpdate } from '../src/engine.js';
+import { claimInboundUpdate, claimAgentInboundUpdate, handleTelegramUpdate } from '../src/engine.js';
 import { createOrLoadRound, listRoundAgents } from '../src/rounds.js';
+import { setSetting } from '../src/memory.js';
 import { deriveWebhookSecret } from '../src/telegram.js';
 import { D1TestDatabase } from '../test-support/d1.js';
 
-test('one ordinary message activates all four distinct providers', () => {
+test('all four distinct providers are configured as independent agents', () => {
   assert.equal(AGENTS.length, 4);
   assert.deepEqual(AGENTS.map(agent => agent.name), ['أبو أحمد', 'أبو تحسين', 'أبو جانتي', 'أبو دياب']);
   assert.deepEqual(AGENTS.map(agent => agent.tokenKey), [
@@ -17,48 +18,134 @@ test('one ordinary message activates all four distinct providers', () => {
     'BOT_TOKEN_ABU_DIAB'
   ]);
   assert.deepEqual(new Set(AGENTS.map(agent => agent.provider)), new Set(['gemini', 'groq', 'cohere', 'cloudflare']));
-  assert.deepEqual(AGENTS.map(agent => [agent.name, agent.provider]), [
-    ['أبو أحمد', 'gemini'],
-    ['أبو تحسين', 'groq'],
-    ['أبو جانتي', 'cloudflare'],
-    ['أبو دياب', 'cohere']
-  ]);
-  assert.equal(selectAgents('hello', 1).length, 4);
 });
 
-test('opening speaker rotates without dropping anyone', () => {
-  assert.deepEqual([1, 2, 3, 4].map(n => selectAgents('test', n)[0].id), ['abu-ahmad', 'abu-tahseen', 'abu-janti', 'abu-diab']);
-  assert.deepEqual(selectAgents('test', 2).map(agent => agent.id), ['abu-tahseen', 'abu-janti', 'abu-diab', 'abu-ahmad']);
+test('there is no rotating first speaker or enforced response order', () => {
+  const expected = ['abu-ahmad', 'abu-tahseen', 'abu-janti', 'abu-diab'];
+  assert.deepEqual(selectAgents('first message', 1).map(agent => agent.id), expected);
+  assert.deepEqual(selectAgents('second message', 2).map(agent => agent.id), expected);
+  assert.deepEqual(selectAgents('third message', 3).map(agent => agent.id), expected);
 });
 
-test('later agent prompt includes earlier group conversation', () => {
+test('independent prompt includes shared history and allows natural silence', () => {
   const prompt = makeContextPrompt({
     ownerText: 'شو رأيكن؟',
     recentMessages: [{ sender_kind: 'agent', display_name: 'أبو أحمد', content: 'خلينا نجرّب' }],
     memories: [],
-    relevantMessages: [],
-    roundIndex: 2,
-    roundSize: 4
+    relevantMessages: []
   });
-  assert.match(prompt, /خلينا نجرّب/);
-  assert.match(prompt, /ردّ.*فعلياً|ردّ عليه.*فعلياً/);
+  assert.match(prompt, /أبو أحمد: خلينا نجرّب/);
+  assert.match(prompt, /لا يوجد ترتيب للردود/);
+  assert.match(prompt, /\[NO_REPLY\]/);
+  assert.doesNotMatch(prompt, /أنت الرفيق رقم|الجولة الحالية/);
 });
 
-test('only one Telegram bot can claim the same owner message', async () => {
+test('commands retain one shared idempotency claim across all bot webhooks', async () => {
   const db = new D1TestDatabase();
   assert.equal(await claimInboundUpdate(db, { botId: 'abu-ahmad', updateId: 1, chatId: '-1001', messageId: 88 }), true);
   assert.equal(await claimInboundUpdate(db, { botId: 'abu-tahseen', updateId: 2, chatId: '-1001', messageId: 88 }), false);
   db.close();
 });
 
-test('round creation is idempotent and creates four durable agent runs', async () => {
+test('each agent independently claims the same ordinary group message exactly once', async () => {
+  const db = new D1TestDatabase();
+  for (const agent of AGENTS) {
+    assert.equal(await claimAgentInboundUpdate(db, {
+      botId: agent.id, updateId: 900, chatId: '-1001', messageId: 88
+    }), true);
+  }
+  assert.equal(await claimAgentInboundUpdate(db, {
+    botId: AGENTS[0].id, updateId: 900, chatId: '-1001', messageId: 88
+  }), false);
+  db.close();
+});
+
+test('round storage remains idempotent and creates one record per independent agent', async () => {
   const db = new D1TestDatabase();
   const message = { chat: { id: -1001 }, message_id: 88 };
   const args = { message, ingressAgentId: 'abu-ahmad', ownerText: 'مرحبا' };
   const first = await createOrLoadRound(db, args);
   const second = await createOrLoadRound(db, args);
   assert.equal(first.id, second.id);
-  assert.deepEqual((await listRoundAgents(db, first.id)).map(run => run.agent_id), ['abu-ahmad', 'abu-tahseen', 'abu-janti', 'abu-diab']);
+  assert.deepEqual((await listRoundAgents(db, first.id)).map(run => run.agent_id), AGENTS.map(agent => agent.id));
+  db.close();
+});
+
+test('four agent listeners generate and send independently in parallel', async t => {
+  const db = new D1TestDatabase();
+  await setSetting(db, 'owner_user_id', '42');
+  await setSetting(db, 'bound_chat_id', '-1001');
+
+  let providerActive = 0;
+  let maxProviderActive = 0;
+  let telegramMessageId = 1000;
+  const providerResponse = async url => {
+    providerActive += 1;
+    maxProviderActive = Math.max(maxProviderActive, providerActive);
+    await new Promise(resolve => setTimeout(resolve, 35));
+    providerActive -= 1;
+    if (url.includes('generativelanguage.googleapis.com')) {
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'رد أبو أحمد' }] } }] }), { status: 200 });
+    }
+    if (url.includes('api.groq.com')) {
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'رد أبو تحسين' } }] }), { status: 200 });
+    }
+    if (url.includes('api.cohere.com')) {
+      return new Response(JSON.stringify({ message: { content: [{ type: 'text', text: 'رد أبو دياب' }] } }), { status: 200 });
+    }
+    throw new Error('Unexpected provider URL');
+  };
+
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = String(input);
+    if (url.includes('api.telegram.org')) {
+      return new Response(JSON.stringify({ ok: true, result: { message_id: ++telegramMessageId } }), { status: 200 });
+    }
+    return providerResponse(url);
+  });
+
+  const env = {
+    BOT_TOKEN_ABU_AHMAD: 'test-ahmad',
+    BOT_TOKEN_ABU_TAHSEEN: 'test-tahseen',
+    BOT_TOKEN_ABU_JANTI: 'test-janti',
+    BOT_TOKEN_ABU_DIAB: 'test-diab',
+    GEMINI_API_KEY: 'test-gemini',
+    GEMINI_MODEL: 'gemini-3.8-flash',
+    GROQ_API_KEY: 'test-groq',
+    GROQ_MODEL: 'openai/gpt-oss-120b',
+    COHERE_API_KEY: 'test-cohere',
+    COHERE_MODEL: 'command-a-03-2025',
+    CLOUDFLARE_MODEL: '@cf/google/gemma-4-26b-a4b-it',
+    AI: {
+      run: async () => {
+        providerActive += 1;
+        maxProviderActive = Math.max(maxProviderActive, providerActive);
+        await new Promise(resolve => setTimeout(resolve, 35));
+        providerActive -= 1;
+        return { response: 'رد أبو جانتي' };
+      }
+    }
+  };
+  const update = {
+    update_id: 900,
+    message: {
+      message_id: 88,
+      text: 'مرحبا يا شباب',
+      from: { id: 42, is_bot: false },
+      chat: { id: -1001, type: 'supergroup' }
+    }
+  };
+
+  const outcomes = await Promise.all(AGENTS.map(agent => handleTelegramUpdate({
+    db, env, update, ingressAgentId: agent.id
+  })));
+  assert.ok(maxProviderActive >= 4, `Expected four concurrent provider calls, observed ${maxProviderActive}`);
+  assert.equal(outcomes.filter(item => item?.status === 'processed').length, 4);
+  const saved = await db.prepare(`SELECT agent_id, delivery_state FROM messages
+    WHERE sender_kind = 'agent' ORDER BY agent_id`).all();
+  assert.equal(saved.results.length, 4);
+  assert.deepEqual(new Set(saved.results.map(row => row.agent_id)), new Set(AGENTS.map(agent => agent.id)));
+  assert.ok(saved.results.every(row => row.delivery_state === 'sent'));
   db.close();
 });
 
