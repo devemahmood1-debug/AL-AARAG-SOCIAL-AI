@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AGENTS } from '../src/config.js';
-import { selectAgents, makeContextPrompt } from '../src/guards.js';
+import { selectAgents, makeContextPrompt, buildAgentSystemPrompt } from '../src/guards.js';
 import { claimInboundUpdate, claimAgentInboundUpdate, handleTelegramUpdate } from '../src/engine.js';
 import { createOrLoadRound, listRoundAgents } from '../src/rounds.js';
 import { setSetting } from '../src/memory.js';
@@ -18,6 +18,25 @@ test('all four distinct providers are configured as independent agents', () => {
     'BOT_TOKEN_ABU_DIAB'
   ]);
   assert.deepEqual(new Set(AGENTS.map(agent => agent.provider)), new Set(['gemini', 'groq', 'cohere', 'cloudflare']));
+});
+
+test('each agent has a distinct conversational identity injected into its system prompt', () => {
+  const requiredTraits = ['style', 'voice', 'instinct', 'groupDynamic', 'relationship'];
+  for (const agent of AGENTS) {
+    for (const trait of requiredTraits) {
+      assert.equal(typeof agent[trait], 'string', `${agent.id} is missing ${trait}`);
+      assert.ok(agent[trait].length > 12, `${agent.id} has a weak ${trait}`);
+    }
+    const prompt = buildAgentSystemPrompt(agent);
+    assert.ok(prompt.includes(agent.name));
+    assert.ok(prompt.includes(agent.voice));
+    assert.ok(prompt.includes(agent.instinct));
+    assert.match(prompt, /ثبّت هالهوية/);
+  }
+  const voices = new Set(AGENTS.map(agent => agent.voice));
+  const instincts = new Set(AGENTS.map(agent => agent.instinct));
+  assert.equal(voices.size, 4, 'each agent must have a distinct voice');
+  assert.equal(instincts.size, 4, 'each agent must have a distinct conversational instinct');
 });
 
 test('there is no rotating first speaker or enforced response order', () => {
