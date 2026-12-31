@@ -19,7 +19,7 @@
 لا ترسل هذه القيم في المحادثة أو تضعها في GitHub. لا تستخدم أمثلة placeholder كقيم إنتاج.
 
 ### استيراد مفاتيح المزوّدات من الحزمة المشفّرة
-بعد تحديث نسخة المشروع، شغّل `python scripts/import-provider-secrets.py` من Termux. سيطلب كلمة مرور الحزمة محلياً ويفكها في الذاكرة فقط، ثم يرفع مفاتيح Gemini وGroq وCohere وCloudflare وAccount ID مباشرة إلى Worker Secrets دون عرضها أو إنشاء ملف plaintext. إذا لم يكن رمز Cloudflare الموجود في الحزمة يملك صلاحية `Workers Scripts: Edit`، سيطلب السكربت رمز إدارة منفصلاً بهذه الصلاحية. أدخل الرمز محلياً فقط؛ لا ترسله في المحادثة.
+بعد تحديث نسخة المشروع، شغّل `python scripts/import-provider-secrets.py` من Termux. سيطلب كلمة مرور الحزمة محلياً ويفكها في الذاكرة فقط، ثم يرفع مفاتيح Gemini وGroq وCohere وCloudflare وAccount ID مباشرة إلى Worker Secrets دون عرضها أو إنشاء ملف plaintext. إذا لم يكن رمز Cloudflare الموجود في الحزمة يملك صلاحية `Workers Scripts Write`، سيطلب السكربت رمز إدارة منفصلاً بهذه الصلاحية. أدخل الرمز محلياً فقط؛ لا ترسله في المحادثة.
 
 ## 2) إنشاء البوتات
 أنشئ أربعة بوتات عبر BotFather، واحتفظ بكل token في Secret مطابق للاسم أعلاه.
