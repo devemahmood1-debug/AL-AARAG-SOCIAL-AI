@@ -62,7 +62,7 @@ def required(item, field, label):
 
 
 def safe_api_errors(exc):
-    """Extract only Cloudflare error codes/messages; never print request data or headers."""
+    """Extract only Cloudflare numeric error codes; never print error text or secrets."""
     try:
         payload = json.loads(exc.read().decode("utf-8", errors="replace"))
         errors = payload.get("errors", []) if isinstance(payload, dict) else []
@@ -87,9 +87,8 @@ def cloudflare_request(url, method, headers, body=None, timeout=30, phase="reque
             if not isinstance(payload, dict) or payload.get("success") is not True:
                 errors = payload.get("errors", []) if isinstance(payload, dict) else []
                 detail = "; ".join(
-                    f"{e.get('code', 'unknown')}: {str(e.get('message', 'No message'))[:240]}"
-                    for e in errors[:4]
-                ) or "No structured error details."
+                    str(e.get("code", "unknown")) for e in errors[:4]
+                ) or "No structured error codes."
                 raise RuntimeError(f"{phase} rejected: {detail}")
             return payload
     except HTTPError as exc:
