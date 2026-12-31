@@ -78,7 +78,7 @@ function extractCloudflare(body) {
   return '';
 }
 
-export async function generateReply({ env, agent, systemPrompt, userPrompt, maxOutputTokens }) {
+export async function generateReply({ env, agent, systemPrompt, userPrompt }) {
   const configuredTemperature = Number(env.MODEL_TEMPERATURE);
   const temperature = Number.isFinite(configuredTemperature) ? Math.max(0, Math.min(1.2, configuredTemperature)) : 0.82;
 
