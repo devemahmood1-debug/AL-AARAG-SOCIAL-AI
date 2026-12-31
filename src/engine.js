@@ -1,21 +1,11 @@
 import { AGENTS, getAgent } from './config.js';
 import { buildAgentSystemPrompt, clampText, estimateTokens, humanDelayMs, makeContextPrompt, parseCommand, safeEqual } from './guards.js';
 import { addMemory, forgetAllMemories, forgetMemory, getDailyUsage, getSetting, listMemories, loadConversationContext, recordDailyUsage, setSetting } from './memory.js';
-import { completeRoundIfReady, createOrLoadRound, getPreviousTelegramMessageId, listRoundAgents, makeRoundOwnerMessageVisible, markRoundAgentGenerating, markRoundAgentSending, persistRoundAgentDelivery, saveGeneratedReply, setRoundAgentState } from './rounds.js';
+import { completeRoundIfReady, createOrLoadRound, listRoundAgents, makeRoundOwnerMessageVisible, markRoundAgentGenerating, markRoundAgentSending, persistRoundAgentDelivery, saveGeneratedReply, setRoundAgentState } from './rounds.js';
 import { generateReply } from './providers.js';
 import { sendText, sendTyping } from './telegram.js';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-async function generateWhileTyping({ env, agent, chatId, systemPrompt, userPrompt }) {
-  await sendTyping(env, agent.id, chatId).catch(() => null);
-  const pulse = setInterval(() => { sendTyping(env, agent.id, chatId).catch(() => null); }, 4000);
-  try {
-    return await generateReply({ env, agent, systemPrompt, userPrompt });
-  } finally {
-    clearInterval(pulse);
-  }
-}
 
 async function replyWithIngressBot(env, agentId, chatId, text, replyTo) {
   const fallbackAgent = getAgent(agentId) || AGENTS[0];
@@ -131,131 +121,140 @@ async function handleCommand({ db, env, message, ingressAgentId, ownerId }) {
   return false;
 }
 
-async function processConversation({ db, env, message, ingressAgentId }) {
+async function processAgentMessage({ db, env, message, ingressAgentId }) {
+  const agent = getAgent(ingressAgentId);
+  if (!agent) throw new Error('unknown_ingress_agent');
+
   const chatId = String(message.chat.id);
   const ownerText = clampText(message.text, 3500);
-  if (!ownerText) return;
-  if ((await getSetting(db, 'paused')) === '1') return;
+  if (!ownerText || (await getSetting(db, 'paused')) === '1') return { status: 'ignored' };
 
-  const contextBeforeRound = await loadConversationContext(db, chatId, ownerText, env);
-  const round = await createOrLoadRound(db, {
+  const contextBeforeMessage = await loadConversationContext(db, chatId, ownerText, env);
+  const conversation = await createOrLoadRound(db, {
     message,
     ingressAgentId,
     ownerText,
-    inactivityHours: contextBeforeRound.inactivityHours
+    inactivityHours: contextBeforeMessage.inactivityHours
   });
-  await makeRoundOwnerMessageVisible(db, round);
+  await makeRoundOwnerMessageVisible(db, conversation);
 
-  const runs = await listRoundAgents(db, round.id);
-  for (const run of runs) {
-    if (['sent', 'failed', 'skipped', 'uncertain'].includes(run.status)) continue;
+  const runs = await listRoundAgents(db, conversation.id);
+  const run = runs.find(item => item.agent_id === agent.id);
+  if (!run) throw new Error('agent_message_record_missing');
 
-    // If a consumer was interrupted during a provider or Telegram request, its outcome
-    // is unknowable. Do not spend tokens or send a duplicate on redelivery.
-    if (run.status === 'generating') {
-      await setRoundAgentState(db, round.id, run.agent_index, 'uncertain', 'worker_interrupted_during_generation');
-      continue;
-    }
-    if (run.status === 'sending') {
-      if (run.response_text) {
-        await persistRoundAgentDelivery(db, {
-          roundId: round.id,
-          chatId,
-          agentIndex: run.agent_index,
-          agentId: run.agent_id,
-          displayName: getAgent(run.agent_id)?.name || run.agent_id,
-          text: run.response_text,
-          deliveryState: 'uncertain'
-        });
-      } else {
-        await setRoundAgentState(db, round.id, run.agent_index, 'uncertain', 'worker_interrupted_during_telegram_send');
-      }
-      continue;
-    }
+  if (['sent', 'failed', 'skipped', 'uncertain'].includes(run.status)) {
+    await completeRoundIfReady(db, conversation.id);
+    return { status: 'duplicate', agentId: agent.id };
+  }
 
-    const agent = getAgent(run.agent_id);
-    if (!agent) {
-      await setRoundAgentState(db, round.id, run.agent_index, 'failed', 'unknown_agent');
-      continue;
-    }
-
-    let reply = run.response_text;
-    if (run.status === 'pending') {
-      const context = await loadConversationContext(db, chatId, ownerText, env);
-      const systemPrompt = buildAgentSystemPrompt(agent);
-      const userPrompt = makeContextPrompt({
-        ownerText,
-        ...context,
-        currentTelegramMessageId: message.message_id,
-        inactivityHours: round.inactivity_hours,
-        roundIndex: run.agent_index,
-        roundSize: runs.length
-      });
-      const estimated = estimateTokens(systemPrompt) + estimateTokens(userPrompt);
-
-      // Usage is recorded for visibility only; it never blocks a provider call.
-      await recordDailyUsage(db, agent.provider, estimated);
-      await markRoundAgentGenerating(db, round.id, run.agent_index);
-      try {
-        const generated = await generateWhileTyping({ env, agent, chatId, systemPrompt, userPrompt });
-      reply = String(generated.text || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
-        if (!reply) throw new Error('Empty generated reply');
-        await saveGeneratedReply(db, round.id, run.agent_index, reply);
-      } catch (error) {
-        await setRoundAgentState(db, round.id, run.agent_index, 'failed', String(error?.message || 'provider_failed'));
-        console.error(JSON.stringify({
-          event: 'agent_generation_failed',
-          agent: agent.id,
-          provider: agent.provider,
-          error: String(error?.message || 'unknown').slice(0, 220)
-        }));
-        continue;
-      }
-    }
-
-    if (!reply) {
-      await setRoundAgentState(db, round.id, run.agent_index, 'failed', 'missing_saved_response');
-      continue;
-    }
-
-    await markRoundAgentSending(db, round.id, run.agent_index);
-    const replyToMessageId = await getPreviousTelegramMessageId(db, round.id, run.agent_index, message.message_id);
-    try {
-      await sendTyping(env, agent.id, chatId).catch(() => null);
-      await sleep(humanDelayMs(reply, round.turn_number, run.agent_index));
-      const sent = await sendText(env, agent.id, chatId, reply, replyToMessageId);
+  // A stale in-flight record is never regenerated or re-sent automatically.
+  if (run.status === 'generating') {
+    await setRoundAgentState(db, conversation.id, run.agent_index, 'uncertain', 'worker_interrupted_during_generation');
+    await completeRoundIfReady(db, conversation.id);
+    return { status: 'uncertain', agentId: agent.id };
+  }
+  if (run.status === 'sending') {
+    if (run.response_text) {
       await persistRoundAgentDelivery(db, {
-        roundId: round.id,
+        roundId: conversation.id,
         chatId,
         agentIndex: run.agent_index,
         agentId: agent.id,
         displayName: agent.name,
-        text: reply,
-        telegramMessageId: sent?.message_id ?? null,
-        deliveryState: 'sent'
-      });
-    } catch (error) {
-      // Telegram sendMessage has no idempotency key. A timeout can mean the message
-      // reached Telegram even when this Worker did not receive the response.
-      // Persist as uncertain and never resend it automatically.
-      await persistRoundAgentDelivery(db, {
-        roundId: round.id,
-        chatId,
-        agentIndex: run.agent_index,
-        agentId: agent.id,
-        displayName: agent.name,
-        text: reply,
+        text: run.response_text,
         deliveryState: 'uncertain'
       });
+    } else {
+      await setRoundAgentState(db, conversation.id, run.agent_index, 'uncertain', 'worker_interrupted_during_telegram_send');
+    }
+    await completeRoundIfReady(db, conversation.id);
+    return { status: 'uncertain', agentId: agent.id };
+  }
+
+  let reply = run.response_text;
+  if (run.status === 'pending') {
+    const context = await loadConversationContext(db, chatId, ownerText, env);
+    const systemPrompt = buildAgentSystemPrompt(agent);
+    const userPrompt = makeContextPrompt({
+      ownerText,
+      ...context,
+      currentTelegramMessageId: message.message_id,
+      inactivityHours: conversation.inactivity_hours
+    });
+    const estimated = estimateTokens(systemPrompt) + estimateTokens(userPrompt);
+
+    // Usage is telemetry only. No provider quota or response-length cap is enforced here.
+    await recordDailyUsage(db, agent.provider, estimated);
+    const claimed = await markRoundAgentGenerating(db, conversation.id, run.agent_index);
+    if (!claimed) return { status: 'busy', agentId: agent.id };
+
+    try {
+      const generated = await generateReply({ env, agent, systemPrompt, userPrompt });
+      reply = String(generated.text || '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, '').trim();
+
+      if (/^\\[NO_REPLY\\]$/i.test(reply)) {
+        await setRoundAgentState(db, conversation.id, run.agent_index, 'skipped');
+        await completeRoundIfReady(db, conversation.id);
+        return { status: 'skipped', agentId: agent.id };
+      }
+      if (!reply) throw new Error('Empty generated reply');
+      await saveGeneratedReply(db, conversation.id, run.agent_index, reply);
+    } catch (error) {
+      await setRoundAgentState(db, conversation.id, run.agent_index, 'failed', String(error?.message || 'provider_failed'));
       console.error(JSON.stringify({
-        event: 'agent_delivery_uncertain',
+        event: 'agent_generation_failed',
         agent: agent.id,
+        provider: agent.provider,
         error: String(error?.message || 'unknown').slice(0, 220)
       }));
+      await completeRoundIfReady(db, conversation.id);
+      return { status: 'failed', agentId: agent.id };
     }
   }
 
-  await completeRoundIfReady(db, round.id);
+  if (!reply) {
+    await setRoundAgentState(db, conversation.id, run.agent_index, 'failed', 'missing_saved_response');
+    await completeRoundIfReady(db, conversation.id);
+    return { status: 'failed', agentId: agent.id };
+  }
+
+  await markRoundAgentSending(db, conversation.id, run.agent_index);
+  try {
+    // Show typing only after the answer exists, so a slow provider cannot leave
+    // Telegram displaying an endless "typing…" indicator.
+    await sendTyping(env, agent.id, chatId).catch(() => null);
+    await sleep(humanDelayMs(reply, conversation.turn_number, 0));
+    const sent = await sendText(env, agent.id, chatId, reply, message.message_id);
+    await persistRoundAgentDelivery(db, {
+      roundId: conversation.id,
+      chatId,
+      agentIndex: run.agent_index,
+      agentId: agent.id,
+      displayName: agent.name,
+      text: reply,
+      telegramMessageId: sent?.message_id ?? null,
+      deliveryState: 'sent'
+    });
+  } catch (error) {
+    // Telegram has no sendMessage idempotency key; an ambiguous failure is not retried.
+    await persistRoundAgentDelivery(db, {
+      roundId: conversation.id,
+      chatId,
+      agentIndex: run.agent_index,
+      agentId: agent.id,
+      displayName: agent.name,
+      text: reply,
+      deliveryState: 'uncertain'
+    });
+    console.error(JSON.stringify({
+      event: 'agent_delivery_uncertain',
+      agent: agent.id,
+      error: String(error?.message || 'unknown').slice(0, 220)
+    }));
+  }
+
+  await completeRoundIfReady(db, conversation.id);
+  return { status: 'processed', agentId: agent.id };
 }
 
 export async function claimInboundUpdate(db, { botId, updateId, chatId, messageId }) {
@@ -272,6 +271,36 @@ export async function claimInboundUpdate(db, { botId, updateId, chatId, messageI
     RETURNING id`)
     .bind(String(chatId), Number(messageId)).first();
   return Boolean(claimed);
+}
+
+async function claimAgentInboundUpdate(db, { botId, updateId, chatId, messageId }) {
+  await db.prepare(`INSERT OR IGNORE INTO agent_inbound_updates(bot_id, update_id, chat_id, message_id, status)
+    VALUES(?, ?, ?, ?, 'received')`)
+    .bind(botId, Number(updateId), String(chatId), Number(messageId)).run();
+  const claimed = await db.prepare(`UPDATE agent_inbound_updates
+    SET status = 'processing', attempts = attempts + 1,
+        lease_until = strftime('%Y-%m-%dT%H:%M:%fZ','now', '+5 minutes'),
+        last_error = NULL
+    WHERE bot_id = ? AND chat_id = ? AND message_id = ?
+      AND (status = 'received' OR (status = 'processing' AND
+        (lease_until IS NULL OR julianday(lease_until) < julianday('now'))))
+    RETURNING bot_id`)
+    .bind(botId, String(chatId), Number(messageId)).first();
+  return Boolean(claimed);
+}
+
+async function getAgentInboundUpdateStatus(db, botId, chatId, messageId) {
+  return db.prepare(`SELECT status, lease_until FROM agent_inbound_updates
+    WHERE bot_id = ? AND chat_id = ? AND message_id = ? LIMIT 1`)
+    .bind(botId, String(chatId), Number(messageId)).first();
+}
+
+async function finishAgentInboundUpdate(db, botId, chatId, messageId) {
+  await db.prepare(`UPDATE agent_inbound_updates SET status = 'processed',
+    processed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+    lease_until = NULL, last_error = NULL
+    WHERE bot_id = ? AND chat_id = ? AND message_id = ?`)
+    .bind(botId, String(chatId), Number(messageId)).run();
 }
 
 async function getInboundUpdateStatus(db, chatId, messageId) {
@@ -291,62 +320,84 @@ export async function handleTelegramUpdate({ db, env, update, ingressAgentId }) 
   if (!message || !message.chat || !message.from || message.from.is_bot || typeof message.text !== 'string') return;
 
   const chatId = String(message.chat.id);
-  const userId = String(message.from.id);
-  const claimed = await claimInboundUpdate(db, {
-    botId: ingressAgentId,
-    updateId: update.update_id ?? message.message_id,
-    chatId,
-    messageId: message.message_id
-  });
-  if (!claimed) {
-    const status = await getInboundUpdateStatus(db, chatId, message.message_id);
+  const command = parseCommand(message.text);
+  const isGroupMessage = message.chat.type === 'group' || message.chat.type === 'supergroup';
+  // Commands and private-chat replies are handled once. Ordinary group messages
+  // are independently claimed once per bot, allowing all four listeners to run.
+  const independentAgentMessage = isGroupMessage && !command;
+  const claim = independentAgentMessage
+    ? await claimAgentInboundUpdate(db, {
+        botId: ingressAgentId,
+        updateId: update.update_id ?? message.message_id,
+        chatId,
+        messageId: message.message_id
+      })
+    : await claimInboundUpdate(db, {
+        botId: ingressAgentId,
+        updateId: update.update_id ?? message.message_id,
+        chatId,
+        messageId: message.message_id
+      });
+
+  if (!claim) {
+    const status = independentAgentMessage
+      ? await getAgentInboundUpdateStatus(db, ingressAgentId, chatId, message.message_id)
+      : await getInboundUpdateStatus(db, chatId, message.message_id);
     return { status: status?.status === 'processing' ? 'busy' : 'duplicate' };
   }
+
+  const finish = () => independentAgentMessage
+    ? finishAgentInboundUpdate(db, ingressAgentId, chatId, message.message_id)
+    : finishInboundUpdate(db, chatId, message.message_id);
+  const release = error => independentAgentMessage
+    ? db.prepare(`UPDATE agent_inbound_updates SET status = 'received', lease_until = NULL, last_error = ?
+        WHERE bot_id = ? AND chat_id = ? AND message_id = ? AND status = 'processing'`)
+        .bind(String(error?.message || 'processing_failed').slice(0, 220), ingressAgentId, chatId, Number(message.message_id)).run()
+    : db.prepare(`UPDATE inbound_updates SET status = 'received', lease_until = NULL, last_error = ?
+        WHERE chat_id = ? AND message_id = ? AND status = 'processing'`)
+        .bind(String(error?.message || 'processing_failed').slice(0, 220), chatId, Number(message.message_id)).run();
 
   try {
     const ownerId = await getSetting(db, 'owner_user_id');
     if (!ownerId) {
       await handleCommand({ db, env, message, ingressAgentId, ownerId: null });
-      await finishInboundUpdate(db, chatId, message.message_id);
+      await finish();
       return;
     }
-    if (ownerId !== userId) {
-      await finishInboundUpdate(db, chatId, message.message_id);
+    if (ownerId !== String(message.from.id)) {
+      await finish();
       return;
     }
 
-    const command = parseCommand(message.text);
     if (command) {
       const handled = await handleCommand({ db, env, message, ingressAgentId, ownerId });
       if (handled) {
-        await finishInboundUpdate(db, chatId, message.message_id);
+        await finish();
         return;
       }
     }
 
     const boundChatId = await getSetting(db, 'bound_chat_id');
-    if (message.chat.type === 'group' || message.chat.type === 'supergroup') {
+    if (isGroupMessage) {
       if (!boundChatId || boundChatId !== chatId) {
-        await finishInboundUpdate(db, chatId, message.message_id);
+        await finish();
         return;
       }
     } else if (message.chat.type === 'private') {
       await replyWithIngressBot(env, ingressAgentId, chatId,
         'يا هلا 😄 الأوامر والذاكرة بتقدر تستخدمها هون، بس القعدة والحكي بيناتنا بالمجموعة المشتركة. افتح المجموعة واكتب هناك.', message.message_id);
-      await finishInboundUpdate(db, chatId, message.message_id);
+      await finish();
       return;
     } else {
-      await finishInboundUpdate(db, chatId, message.message_id);
+      await finish();
       return;
     }
 
-    await processConversation({ db, env, message, ingressAgentId });
-    await finishInboundUpdate(db, chatId, message.message_id);
-    return { status: 'processed' };
+    const outcome = await processAgentMessage({ db, env, message, ingressAgentId });
+    await finish();
+    return outcome;
   } catch (error) {
-    await db.prepare(`UPDATE inbound_updates SET status = 'received', lease_until = NULL, last_error = ?
-      WHERE chat_id = ? AND message_id = ? AND status = 'processing'`)
-      .bind(String(error?.message || 'processing_failed').slice(0, 220), chatId, Number(message.message_id)).run().catch(() => null);
+    await release(error).catch(() => null);
     throw error;
   }
 }
