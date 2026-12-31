@@ -9,19 +9,26 @@ import { D1TestDatabase } from '../test-support/d1.js';
 
 test('one ordinary message activates all four distinct providers', () => {
   assert.equal(AGENTS.length, 4);
+  assert.deepEqual(AGENTS.map(agent => agent.name), ['أبو أحمد', 'أبو تحسين', 'أبو جانتي', 'أبو دياب']);
+  assert.deepEqual(AGENTS.map(agent => agent.tokenKey), [
+    'BOT_TOKEN_ABU_AHMAD',
+    'BOT_TOKEN_ABU_TAHSEEN',
+    'BOT_TOKEN_ABU_JANTI',
+    'BOT_TOKEN_ABU_DIAB'
+  ]);
   assert.deepEqual(new Set(AGENTS.map(agent => agent.provider)), new Set(['gemini', 'groq', 'cohere', 'cloudflare']));
   assert.equal(selectAgents('hello', 1).length, 4);
 });
 
 test('opening speaker rotates without dropping anyone', () => {
-  assert.deepEqual([1, 2, 3, 4].map(n => selectAgents('test', n)[0].id), ['adam', 'joker', 'layan', 'raven']);
-  assert.deepEqual(selectAgents('test', 2).map(agent => agent.id), ['joker', 'layan', 'raven', 'adam']);
+  assert.deepEqual([1, 2, 3, 4].map(n => selectAgents('test', n)[0].id), ['abu-ahmad', 'abu-tahseen', 'abu-janti', 'abu-diab']);
+  assert.deepEqual(selectAgents('test', 2).map(agent => agent.id), ['abu-tahseen', 'abu-janti', 'abu-diab', 'abu-ahmad']);
 });
 
 test('later agent prompt includes earlier group conversation', () => {
   const prompt = makeContextPrompt({
     ownerText: 'شو رأيكن؟',
-    recentMessages: [{ sender_kind: 'agent', display_name: 'آدم', content: 'خلينا نجرّب' }],
+    recentMessages: [{ sender_kind: 'agent', display_name: 'أبو أحمد', content: 'خلينا نجرّب' }],
     memories: [],
     relevantMessages: [],
     roundIndex: 2,
@@ -33,26 +40,26 @@ test('later agent prompt includes earlier group conversation', () => {
 
 test('only one Telegram bot can claim the same owner message', async () => {
   const db = new D1TestDatabase();
-  assert.equal(await claimInboundUpdate(db, { botId: 'adam', updateId: 1, chatId: '-1001', messageId: 88 }), true);
-  assert.equal(await claimInboundUpdate(db, { botId: 'joker', updateId: 2, chatId: '-1001', messageId: 88 }), false);
+  assert.equal(await claimInboundUpdate(db, { botId: 'abu-ahmad', updateId: 1, chatId: '-1001', messageId: 88 }), true);
+  assert.equal(await claimInboundUpdate(db, { botId: 'abu-tahseen', updateId: 2, chatId: '-1001', messageId: 88 }), false);
   db.close();
 });
 
 test('round creation is idempotent and creates four durable agent runs', async () => {
   const db = new D1TestDatabase();
   const message = { chat: { id: -1001 }, message_id: 88 };
-  const args = { message, ingressAgentId: 'adam', ownerText: 'مرحبا' };
+  const args = { message, ingressAgentId: 'abu-ahmad', ownerText: 'مرحبا' };
   const first = await createOrLoadRound(db, args);
   const second = await createOrLoadRound(db, args);
   assert.equal(first.id, second.id);
-  assert.equal((await listRoundAgents(db, first.id)).length, 4);
+  assert.deepEqual((await listRoundAgents(db, first.id)).map(run => run.agent_id), ['abu-ahmad', 'abu-tahseen', 'abu-janti', 'abu-diab']);
   db.close();
 });
 
 test('webhook HMAC secret is stable per bot and isolated across bots', async () => {
   const master = 'a'.repeat(48);
-  const adam = await deriveWebhookSecret(master, 'adam');
-  const joker = await deriveWebhookSecret(master, 'joker');
-  assert.match(adam, /^[a-f0-9]{64}$/);
-  assert.notEqual(adam, joker);
+  const ahmad = await deriveWebhookSecret(master, 'abu-ahmad');
+  const tahseen = await deriveWebhookSecret(master, 'abu-tahseen');
+  assert.match(ahmad, /^[a-f0-9]{64}$/);
+  assert.notEqual(ahmad, tahseen);
 });
