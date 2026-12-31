@@ -23,7 +23,17 @@ export function humanDelayMs(text, turnCounter = 0, agentIndex = 0) {
 }
 
 export function buildAgentSystemPrompt(agent) {
-  return `${CORE_PERSONA}\n\nشخصيتك واسمك: ${agent.name}.\nطبعك: ${agent.style}\nعلاقتك بمحمود: ${agent.relationship}\nتعليمات إضافية: حافظ على نبرة شخصيتك مع بقاء اللهجة الشامية والتناسق مع المجموعة. لا تقلد شخصية رفيق آخر.`;
+  return [
+    CORE_PERSONA,
+    '',
+    `اسمك: ${agent.name}.`,
+    `طبعك الأساسي: ${agent.style}`,
+    `نبرة كلامك: ${agent.voice}`,
+    `أول ما تنتبه له عادةً: ${agent.instinct}`,
+    `طريقتك مع الرفاق: ${agent.groupDynamic}`,
+    `علاقتك بمحمود: ${agent.relationship}`,
+    'ثبّت هالهوية في كل رد من دون تقليد الرفاق أو ترديد وصف شخصيتك بصوت عالٍ. هالصفات ميول طبيعية، مو قالب لازم تطبقه حرفياً بكل رسالة.'
+  ].join('\n');
 }
 
 export function makeContextPrompt({ ownerText, recentMessages, memories, relevantMessages, inactivityHours = null, currentTelegramMessageId = null }) {
@@ -69,7 +79,7 @@ ${relevantBlock}
 ${ownerText}
 </CURRENT_MESSAGE>
 
-احكِ كرفيق طبيعي ضمن المجموعة. لا تكرر الرسالة ولا تسرد السياق لمحمود. غالباً جملة إلى ثلاث جمل شامية عفوية. لا تستخدم تعداداً أو عناوين في دردشة الأصدقاء.`;
+احكِ كرفيق طبيعي ضمن المجموعة. لا تكرر الرسالة ولا تسرد السياق لمحمود. خلي طول الرد على قد الموقف: اختصر بالمزح والكلام البسيط، وتوسّع لما يكون في سؤال أو فكرة تستحق. لا تستخدم تعداداً أو عناوين في دردشة الأصدقاء.`;
 }
 
 export function parseCommand(text) {
