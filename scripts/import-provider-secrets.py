@@ -61,33 +61,50 @@ def required(item, field, label):
     return value.strip()
 
 
-def put_secret(account_id, token, name, value):
-    url = (
+def install_secrets(account_id, token, values):
+    base = (
         "https://api.cloudflare.com/client/v4/accounts/"
         + quote(account_id, safe="")
         + "/workers/scripts/"
         + quote(SCRIPT_NAME, safe="")
-        + "/secrets"
     )
-    body = json.dumps({"name": name, "type": "secret_text", "text": value}).encode()
-    request = Request(
-        url,
-        data=body,
-        headers={
-            "Authorization": "Bearer " + token,
-            "Content-Type": "application/json",
-        },
-        method="PUT",
-    )
+    headers = {
+        "Authorization": "Bearer " + token,
+        "Content-Type": "application/json",
+    }
+
+    # Read-only preflight: verify account, Worker name, and token access before writes.
+    request = Request(base, headers=headers, method="GET")
     try:
         with urlopen(request, timeout=25) as response:
             payload = json.loads(response.read().decode("utf-8"))
             if response.status >= 300 or payload.get("success") is False:
-                raise RuntimeError("Cloudflare rejected the secret write.")
+                raise RuntimeError("Cloudflare Worker preflight failed.")
     except HTTPError as exc:
         raise PermissionError(exc.code) from None
     except URLError:
-        raise ConnectionError("Cloudflare network request failed.") from None
+        raise ConnectionError("Cloudflare preflight network request failed.") from None
+
+    # Cloudflare bulk secret patch creates one version with all changes included.
+    secrets = {
+        name: {"name": name, "type": "secret_text", "text": value}
+        for name, value in values.items()
+    }
+    request = Request(
+        base + "/secrets-bulk",
+        data=json.dumps({"secrets": secrets}).encode(),
+        headers=headers,
+        method="PATCH",
+    )
+    try:
+        with urlopen(request, timeout=45) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+            if response.status >= 300 or payload.get("success") is not True:
+                raise RuntimeError("Cloudflare rejected the bulk secret update.")
+    except HTTPError as exc:
+        raise PermissionError(exc.code) from None
+    except URLError:
+        raise ConnectionError("Cloudflare bulk secret request failed.") from None
 
 
 def main():
@@ -126,25 +143,14 @@ def main():
     if not admin_token:
         stop("No management token supplied; no secrets were changed.")
 
-    first_name = next(iter(values))
     try:
-        put_secret(account_id, admin_token, first_name, values[first_name])
+        install_secrets(account_id, admin_token, values)
     except PermissionError as exc:
-        stop(f"Cloudflare management token rejected (HTTP {exc.args[0] if exc.args else 'unknown'}); no secrets were confirmed installed.")
+        stop(f"Cloudflare preflight or bulk update rejected (HTTP {exc.args[0] if exc.args else 'unknown'}); inspect Worker/account permissions. No partial per-secret loop was used.")
     except Exception as exc:
-        stop(f"Cloudflare import failed before confirmation: {type(exc).__name__}")
+        stop(f"Cloudflare preflight or bulk import failed: {type(exc).__name__}.")
 
-    print("Installed 1/5 secrets.")
-    for name, value in list(values.items())[1:]:
-        try:
-            put_secret(account_id, admin_token, name, value)
-        except PermissionError as exc:
-            stop(f"Stopped at {name}: Cloudflare returned HTTP {exc.args[0] if exc.args else 'unknown'}.")
-        except Exception as exc:
-            stop(f"Stopped at {name}: {type(exc).__name__}.")
-        print(f"Installed secret: {name}")
-
-    print("IMPORT COMPLETE — 5 Worker Secrets installed.")
+    print("IMPORT COMPLETE — all 5 Worker Secrets submitted in one bulk operation.")
     print("The source .enc file was not modified; no plaintext key file was created.")
 
 
