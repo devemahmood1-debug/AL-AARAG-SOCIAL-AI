@@ -6,8 +6,8 @@
 |---|---|
 | أبو أحمد | Google Gemini |
 | أبو تحسين | Groq |
-| أبو جانتي | Cohere |
-| أبو دياب | Cloudflare Workers AI |
+| أبو جانتي | Cloudflare Workers AI |
+| أبو دياب | Cohere |
 
 ## السلوك
 - كل رسالة نصية عادية من المالك في المجموعة تبدأ جولة تضم الأربعة تلقائياً.
@@ -43,8 +43,8 @@ Android/Termux ARM64 لا يدعم حزمة `workerd` المستخدمة بوا�
 ## مزوّدو النماذج
 - أبو أحمد: Gemini (`GEMINI_API_KEY`)
 - أبو تحسين: Groq (`GROQ_API_KEY`)
-- أبو جانتي: Cohere (`COHERE_API_KEY`)
-- أبو دياب: Cloudflare Workers AI (`CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`)
+- أبو جانتي: Cloudflare Workers AI (`CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`)
+- أبو دياب: Cohere (`COHERE_API_KEY`)
 
 أسماء النماذج الافتراضية مضبوطة في `wrangler.toml`. لا توجد أسرار فعلية في هذا الملف.
 
