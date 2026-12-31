@@ -273,7 +273,7 @@ export async function claimInboundUpdate(db, { botId, updateId, chatId, messageI
   return Boolean(claimed);
 }
 
-async function claimAgentInboundUpdate(db, { botId, updateId, chatId, messageId }) {
+export async function claimAgentInboundUpdate(db, { botId, updateId, chatId, messageId }) {
   await db.prepare(`INSERT OR IGNORE INTO agent_inbound_updates(bot_id, update_id, chat_id, message_id, status)
     VALUES(?, ?, ?, ?, 'received')`)
     .bind(botId, Number(updateId), String(chatId), Number(messageId)).run();
