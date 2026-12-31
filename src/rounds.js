@@ -56,11 +56,12 @@ export async function setRoundAgentState(db, roundId, agentIndex, status, error 
 }
 
 export async function markRoundAgentGenerating(db, roundId, agentIndex) {
-  await db.prepare(`UPDATE round_agent_runs
+  const result = await db.prepare(`UPDATE round_agent_runs
     SET status = 'generating', attempts = attempts + 1, last_error = NULL,
         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
     WHERE round_id = ? AND agent_index = ? AND status = 'pending'`)
     .bind(roundId, agentIndex).run();
+  return Number(result.meta?.changes || 0) === 1;
 }
 
 export async function saveGeneratedReply(db, roundId, agentIndex, text) {
