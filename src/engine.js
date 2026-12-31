@@ -1,6 +1,6 @@
 import { AGENTS, getAgent } from './config.js';
 import { buildAgentSystemPrompt, clampText, estimateTokens, humanDelayMs, makeContextPrompt, parseCommand, safeEqual } from './guards.js';
-import { addMemory, forgetAllMemories, forgetMemory, getDailyUsage, getSetting, listMemories, loadConversationContext, reserveDailyUsage, setSetting } from './memory.js';
+import { addMemory, forgetAllMemories, forgetMemory, getDailyUsage, getSetting, listMemories, loadConversationContext, recordDailyUsage, setSetting } from './memory.js';
 import { completeRoundIfReady, createOrLoadRound, getPreviousTelegramMessageId, listRoundAgents, makeRoundOwnerMessageVisible, markRoundAgentGenerating, markRoundAgentSending, persistRoundAgentDelivery, saveGeneratedReply, setRoundAgentState } from './rounds.js';
 import { generateReply } from './providers.js';
 import { sendText, sendTyping } from './telegram.js';
@@ -193,12 +193,9 @@ async function processConversation({ db, env, message, ingressAgentId }) {
       });
       const maxOutputTokens = Math.max(65, Math.min(110, Number(env.MAX_OUTPUT_TOKENS) || 90));
       const estimated = estimateTokens(systemPrompt) + estimateTokens(userPrompt) + maxOutputTokens;
-      const budget = await reserveDailyUsage(db, agent.provider, estimated, env);
-      if (!budget.allowed) {
-        await setRoundAgentState(db, round.id, run.agent_index, 'skipped', 'daily_budget_exhausted');
-        continue;
-      }
 
+      // Usage is recorded for visibility only; it never blocks a provider call.
+      await recordDailyUsage(db, agent.provider, estimated);
       await markRoundAgentGenerating(db, round.id, run.agent_index);
       try {
         const generated = await generateWhileTyping({ env, agent, chatId, systemPrompt, userPrompt, maxOutputTokens });
