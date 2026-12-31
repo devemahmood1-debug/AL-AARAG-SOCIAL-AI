@@ -27,10 +27,10 @@ dead_letter_queue = "al-aarag-social-ai-dead-letter"
 
 [vars]
 # Set this only after the Worker has been deployed and its workers.dev URL is confirmed.
-GEMINI_MODEL = "gemini-3.8-flash"
-GROK_MODEL = "grok-4.7"
-COHERE_MODEL = "command-a-plus-05-2026"
-CLOUDFLARE_MODEL = "@cf/zai-org/glm-4.7-flash"
+GEMINI_MODEL = "gemini-3.5-flash"
+GROQ_MODEL = "openai/gpt-oss-120b"
+COHERE_MODEL = "command-a-03-2025"
+CLOUDFLARE_MODEL = "@cf/google/gemma-4-26b-a4b-it"
 MAX_CALLS_PER_PROVIDER_PER_DAY = "8"
 MAX_ESTIMATED_TOKENS_PER_PROVIDER_PER_DAY = "24000"
 MAX_OUTPUT_TOKENS = "90"
