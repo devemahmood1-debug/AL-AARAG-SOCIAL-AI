@@ -24,7 +24,7 @@ test('Groq disables reasoning output and returns the final assistant content', a
   assert.equal(JSON.parse(captured.options.body).model, 'openai/gpt-oss-120b');
   assert.equal(JSON.parse(captured.options.body).include_reasoning, false);
   assert.equal(JSON.parse(captured.options.body).reasoning_effort, 'low');
-  assert.equal(JSON.parse(captured.options.body).max_completion_tokens, 256);
+  assert.equal('max_completion_tokens' in JSON.parse(captured.options.body), false);
 });
 
 test('Cloudflare Workers AI uses the native AI binding without an API token', async () => {
@@ -43,7 +43,7 @@ test('Cloudflare Workers AI uses the native AI binding without an API token', as
   assert.equal(result.text, 'Cloudflare reply');
   assert.equal(captured.model, '@cf/google/gemma-4-26b-a4b-it');
   assert.equal(captured.input.messages.length, 2);
-  assert.equal(captured.input.max_tokens, 256);
+  assert.equal('max_tokens' in captured.input, false);
 });
 
 test('Cloudflare Workers AI accepts OpenAI-compatible binding output', async () => {
@@ -73,7 +73,9 @@ test('Cloudflare Workers AI accepts generated_text output', async () => {
 
 test('Gemini retries one transient 503 response', async t => {
   let calls = 0;
-  t.mock.method(globalThis, 'fetch', async () => {
+  let requestBody;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    requestBody = JSON.parse(options.body);
     calls++;
     if (calls === 1) return new Response(JSON.stringify({ error: { message: 'temporarily unavailable' } }), { status: 503 });
     return new Response(JSON.stringify({
@@ -87,6 +89,8 @@ test('Gemini retries one transient 503 response', async t => {
   });
   assert.equal(result.text, 'Gemini reply');
   assert.equal(calls, 2);
+  assert.equal(requestBody.generationConfig.thinkingConfig.thinkingLevel, 'LOW');
+  assert.equal('maxOutputTokens' in requestBody.generationConfig, false);
 });
 
 test('Cohere response parsing remains unchanged', async t => {

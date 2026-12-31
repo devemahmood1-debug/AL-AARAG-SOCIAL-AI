@@ -7,11 +7,11 @@ import { sendText, sendTyping } from './telegram.js';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function generateWhileTyping({ env, agent, chatId, systemPrompt, userPrompt, maxOutputTokens }) {
+async function generateWhileTyping({ env, agent, chatId, systemPrompt, userPrompt }) {
   await sendTyping(env, agent.id, chatId).catch(() => null);
   const pulse = setInterval(() => { sendTyping(env, agent.id, chatId).catch(() => null); }, 4000);
   try {
-    return await generateReply({ env, agent, systemPrompt, userPrompt, maxOutputTokens });
+    return await generateReply({ env, agent, systemPrompt, userPrompt });
   } finally {
     clearInterval(pulse);
   }
@@ -191,15 +191,14 @@ async function processConversation({ db, env, message, ingressAgentId }) {
         roundIndex: run.agent_index,
         roundSize: runs.length
       });
-      const maxOutputTokens = Math.max(180, Math.min(512, Number(env.MAX_OUTPUT_TOKENS) || 256));
-      const estimated = estimateTokens(systemPrompt) + estimateTokens(userPrompt) + maxOutputTokens;
+      const estimated = estimateTokens(systemPrompt) + estimateTokens(userPrompt);
 
       // Usage is recorded for visibility only; it never blocks a provider call.
       await recordDailyUsage(db, agent.provider, estimated);
       await markRoundAgentGenerating(db, round.id, run.agent_index);
       try {
-        const generated = await generateWhileTyping({ env, agent, chatId, systemPrompt, userPrompt, maxOutputTokens });
-        reply = clampText(generated.text, 1100);
+        const generated = await generateWhileTyping({ env, agent, chatId, systemPrompt, userPrompt });
+      reply = String(generated.text || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
         if (!reply) throw new Error('Empty generated reply');
         await saveGeneratedReply(db, round.id, run.agent_index, reply);
       } catch (error) {
