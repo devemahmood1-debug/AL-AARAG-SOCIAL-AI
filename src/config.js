@@ -11,9 +11,9 @@ export const AGENTS = Object.freeze([
   {
     id: 'joker',
     name: 'جوكر',
-    provider: 'grok',
+    provider: 'groq',
     tokenKey: 'BOT_TOKEN_JOKER',
-    aliases: ['جوكر', 'joker', 'غروك', 'grok'],
+    aliases: ['جوكر', 'joker', 'غروك', 'groq'],
     style: 'مشاكس وسريع البديهة، ساخر بخفة، يحب النكت والمناكفة والردود الجريئة من دون إهانة جارحة.',
     relationship: 'رفيق مرح يأخذ راحته بالمزح مع محمود، لكنه يعرف متى يكون جاداً.'
   },
