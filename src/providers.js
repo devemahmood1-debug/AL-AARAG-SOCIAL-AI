@@ -1,19 +1,35 @@
-const TIMEOUT_MS = 25_000;
+const DEFAULT_TIMEOUT_MS = 45_000;
 
-async function requestJson(url, options) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort('provider timeout'), TIMEOUT_MS);
-  try {
-    const response = await fetch(url, { ...options, signal: controller.signal });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok || body?.success === false) {
-      const detail = body?.error?.message || body?.errors?.[0]?.message || body?.message || `HTTP ${response.status}`;
-      throw new Error(`Provider request failed (${response.status}): ${String(detail).slice(0, 240)}`);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function requestJson(url, options, { timeoutMs = DEFAULT_TIMEOUT_MS, retries = 0 } = {}) {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort('provider timeout'), timeoutMs);
+    try {
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || body?.success === false) {
+        const detail = body?.error?.message || body?.errors?.[0]?.message || body?.message || `HTTP ${response.status}`;
+        const error = new Error(`Provider request failed (${response.status}): ${String(detail).slice(0, 240)}`);
+        error.status = response.status;
+        throw error;
+      }
+      return body;
+    } catch (error) {
+      lastError = error;
+      const status = Number(error?.status);
+      const transient = error?.name === 'AbortError' ||
+        /timeout|network|fetch failed|socket|ECONNRESET/i.test(String(error?.message || '')) ||
+        [429, 500, 502, 503, 504].includes(status);
+      if (!transient || attempt >= retries) throw error;
+      await sleep(700 * (attempt + 1));
+    } finally {
+      clearTimeout(timeout);
     }
-    return body;
-  } finally {
-    clearTimeout(timeout);
   }
+  throw lastError || new Error('Provider request failed');
 }
 
 function requireValue(value, label) {
@@ -40,6 +56,14 @@ function extractGroq(body) {
   return '';
 }
 
+function extractCloudflare(body) {
+  const result = body?.result ?? body;
+  const text = result?.response ||
+    result?.choices?.[0]?.message?.content ||
+    result?.output?.[0]?.content?.[0]?.text;
+  return typeof text === 'string' ? text.trim() : '';
+}
+
 export async function generateReply({ env, agent, systemPrompt, userPrompt, maxOutputTokens }) {
   const maxTokens = Math.max(64, Math.min(220, Number(maxOutputTokens) || 160));
   const configuredTemperature = Number(env.MODEL_TEMPERATURE);
@@ -56,6 +80,7 @@ export async function generateReply({ env, agent, systemPrompt, userPrompt, maxO
         messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
         max_completion_tokens: maxTokens,
         temperature,
+        include_reasoning: false,
         stream: false
       })
     });
@@ -75,7 +100,7 @@ export async function generateReply({ env, agent, systemPrompt, userPrompt, maxO
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
         generationConfig: { maxOutputTokens: maxTokens, temperature }
       })
-    });
+    }, { timeoutMs: 45_000, retries: 1 });
     const text = extractGemini(body);
     if (!text) throw new Error('Gemini returned an empty or blocked response');
     return { text, usage: body.usageMetadata || null };
@@ -101,25 +126,19 @@ export async function generateReply({ env, agent, systemPrompt, userPrompt, maxO
   }
 
   if (agent.provider === 'cloudflare') {
-    const token = requireValue(env.CLOUDFLARE_API_TOKEN, 'CLOUDFLARE_API_TOKEN');
-    const accountId = requireValue(env.CLOUDFLARE_ACCOUNT_ID, 'CLOUDFLARE_ACCOUNT_ID');
     const model = requireValue(env.CLOUDFLARE_MODEL, 'CLOUDFLARE_MODEL');
     if (!/^[a-zA-Z0-9@._/-]+$/.test(model)) throw new Error('CLOUDFLARE_MODEL contains invalid characters');
-    const body = await requestJson(
-      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
-          max_tokens: maxTokens,
-          temperature
-        })
-      }
-    );
-    const text = body?.result?.response || body?.result?.output?.[0]?.content?.[0]?.text;
-    if (typeof text !== 'string' || !text.trim()) throw new Error('Cloudflare AI returned an empty response');
-    return { text: text.trim(), usage: body?.result?.usage || null };
+    if (!env.AI || typeof env.AI.run !== 'function') {
+      throw new Error('Cloudflare Workers AI binding (AI) is not configured');
+    }
+    const result = await env.AI.run(model, {
+      messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
+      max_tokens: maxTokens,
+      temperature
+    });
+    const text = extractCloudflare(result);
+    if (!text) throw new Error('Cloudflare AI returned an empty response');
+    return { text, usage: result?.usage || null };
   }
 
   throw new Error(`Unsupported provider: ${agent.provider}`);
