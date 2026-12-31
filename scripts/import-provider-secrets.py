@@ -69,10 +69,10 @@ def safe_api_errors(exc):
         parts = []
         for item in errors[:4]:
             code = item.get("code", "unknown")
-            message = str(item.get("message", "No message"))
-            message = re.sub(r"(?i)bearer\\s+\\S+", "Bearer [redacted]", message)
-            message = re.sub(r"(?i)(token|secret|key)(\\s*[:=]\\s*)\\S+", r"\\1\\2[redacted]", message)
-            parts.append(f"{code}: {message[:240]}")
+            # Do not expose Cloudflare error text; numeric codes are sufficient for diagnosis.
+
+
+            parts.append(str(code))
         return "; ".join(parts) if parts else "Cloudflare returned no structured error details."
     except Exception:
         return "Cloudflare error response could not be parsed safely."
