@@ -83,13 +83,23 @@ def cloudflare_request(url, method, headers, body=None, timeout=30, phase="reque
     try:
         with urlopen(request, timeout=timeout) as response:
             raw = response.read()
-            payload = json.loads(raw.decode("utf-8")) if raw else {}
+            content_type = response.headers.get("Content-Type", "unknown")
+            try:
+                payload = json.loads(raw.decode("utf-8")) if raw else {}
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise RuntimeError(
+                    f"{phase} returned a non-JSON response "
+                    f"(HTTP {response.status}; content-type={content_type}; bytes={len(raw)}). "
+                    "Response body was suppressed."
+                ) from None
             if not isinstance(payload, dict) or payload.get("success") is not True:
                 errors = payload.get("errors", []) if isinstance(payload, dict) else []
                 detail = "; ".join(
                     str(e.get("code", "unknown")) for e in errors[:4]
                 ) or "No structured error codes."
-                raise RuntimeError(f"{phase} rejected: {detail}")
+                raise RuntimeError(
+                    f"{phase} rejected (HTTP {response.status}; content-type={content_type}): {detail}"
+                )
             return payload
     except HTTPError as exc:
         detail = safe_api_errors(exc)
