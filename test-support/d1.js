@@ -32,7 +32,7 @@ export class D1TestDatabase {
     this.raw = new DatabaseSync(':memory:');
     this.raw.exec('PRAGMA foreign_keys = ON');
     if (migrations) {
-      for (const migration of ['0001_init.sql', '0002_durable_rounds.sql']) {
+      for (const migration of ['0001_init.sql', '0002_durable_rounds.sql', '0003_independent_agent_ingress.sql']) {
         this.raw.exec(readFileSync(resolve(ROOT, 'migrations', migration), 'utf8'));
       }
     }
