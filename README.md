@@ -4,10 +4,10 @@
 
 | الشخصية | المزوّد |
 |---|---|
-| آدم | Google Gemini |
-| جوكر | Groq |
-| ليان | Cohere |
-| ريفن | Cloudflare Workers AI |
+| أبو أحمد | Google Gemini |
+| أبو تحسين | Groq |
+| أبو جانتي | Cloudflare Workers AI |
+| أبو دياب | Cohere |
 
 ## السلوك
 - كل رسالة نصية عادية من المالك في المجموعة تبدأ جولة تضم الأربعة تلقائياً.
@@ -21,7 +21,7 @@
 - Cloudflare Worker يستقبل Telegram webhooks.
 - Cloudflare Queues تفصل قبول webhook عن معالجة الجولة.
 - D1 يخزن الرسائل والذاكرة وحالة كل وكيل لمنع تكرار المعالجة قدر الإمكان.
-- Gemini وGroq وCohere عبر HTTPS APIs؛ ريفن يستخدم Workers AI REST API بمفتاح مخصص وAccount ID محفوظين في Cloudflare Secrets.
+- Gemini وGroq وCohere عبر HTTPS APIs؛ أبو جانتي يستخدم Workers AI REST API بمفتاح مخصص وAccount ID محفوظين في Cloudflare Secrets.
 - Queue delivery at-least-once؛ لا توجد exactly-once transaction بين D1 وTelegram أو مزوّدات AI.
 
 ## تشغيل محلي
@@ -41,15 +41,15 @@ Android/Termux ARM64 لا يدعم حزمة `workerd` المستخدمة بوا�
 لا تضع مفاتيح API أو Telegram bot tokens في Git. أضفها كـ Cloudflare Worker Secrets فقط.
 
 ## مزوّدو النماذج
-- آدم: Gemini (`GEMINI_API_KEY`)
-- جوكر: Groq (`GROQ_API_KEY`)
-- ليان: Cohere (`COHERE_API_KEY`)
-- ريفن: Cloudflare Workers AI (`CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`)
+- أبو أحمد: Gemini (`GEMINI_API_KEY`)
+- أبو تحسين: Groq (`GROQ_API_KEY`)
+- أبو جانتي: Cloudflare Workers AI (`CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`)
+- أبو دياب: Cohere (`COHERE_API_KEY`)
 
 أسماء النماذج الافتراضية مضبوطة في `wrangler.toml`. لا توجد أسرار فعلية في هذا الملف.
 
 ## الحالة عند الإصدار 0.3.0
-- اختبارات الوحدة والتكامل المحلية: 39 ناجحة.
+- اختبارات الوحدة والتكامل المحلية: 39 ناجحة وفق تقرير التحقق المؤرخ 2026-12-31.
 - Cloudflare Worker وD1 وQueue موصولة في حساب المشروع.
 - لا تعتبر Webhooks أو AI credentials أو Telegram group جاهزة قبل إضافتها واختبارها فعلياً.
 - لا يوجد ضمان رياضي بصفر هلوسة؛ التعليمات تقلل الاختلاق وتلزم الوكلاء بالتصريح عند عدم المعرفة.
