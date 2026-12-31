@@ -101,7 +101,7 @@ test('missing provider credentials or bindings fail before network access', asyn
   );
   await assert.rejects(
     generateReply({ ...base, agent: { provider: 'cloudflare' }, env: { CLOUDFLARE_MODEL: '@cf/google/gemma-4-26b-a4b-it' } }),
-    /AI binding is not configured/
+    /Workers AI binding.*not configured/
   );
   assert.equal(called, false);
 });
