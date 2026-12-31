@@ -130,7 +130,7 @@ def main():
         else:
             stop(f"Cloudflare secret import failed (HTTP {exc.args[0] if exc.args else 'unknown'}).")
         admin_token = getpass.getpass(
-            "أدخل Cloudflare management API Token بصلاحية Workers Scripts: Edit: "
+            "أدخل Cloudflare management API Token بصلاحية Workers Scripts Write: "
         ).strip()
         if not admin_token:
             stop("No management token supplied.")
