@@ -22,12 +22,12 @@ max_batch_size = 1
 max_batch_timeout = 0
 max_retries = 100
 retry_delay = 60
-max_concurrency = 1
+max_concurrency = 4
 dead_letter_queue = "al-aarag-social-ai-dead-letter"
 
 [vars]
 # Set this only after the Worker has been deployed and its workers.dev URL is confirmed.
-GEMINI_MODEL = "gemini-3.5-flash"
+GEMINI_MODEL = "gemini-3.8-flash"
 GROQ_MODEL = "openai/gpt-oss-120b"
 COHERE_MODEL = "command-a-03-2025"
 CLOUDFLARE_MODEL = "@cf/google/gemma-4-26b-a4b-it"
