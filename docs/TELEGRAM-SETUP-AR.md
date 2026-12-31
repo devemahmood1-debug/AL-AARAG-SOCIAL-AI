@@ -8,10 +8,10 @@
 - `CLOUDFLARE_API_TOKEN` — رمز Workers AI API بصلاحيات Workers AI Read أو Workers AI Write.
 - `CLOUDFLARE_ACCOUNT_ID` — معرّف حساب Cloudflare.
 - `COHERE_API_KEY`
-- `BOT_TOKEN_ADAM`
-- `BOT_TOKEN_JOKER`
-- `BOT_TOKEN_LAYAN`
-- `BOT_TOKEN_RAVEN`
+- `BOT_TOKEN_ABU_AHMAD` — توكن بوت أبو أحمد (Gemini).
+- `BOT_TOKEN_ABU_TAHSEEN` — توكن بوت أبو تحسين (Groq).
+- `BOT_TOKEN_ABU_JANTI` — توكن بوت أبو جانتي (Cloudflare Workers AI).
+- `BOT_TOKEN_ABU_DIAB` — توكن بوت أبو دياب (Cohere).
 - `BOOTSTRAP_CODE` — رمز عشوائي طويل لمرة تسجيل المالك.
 - `ADMIN_TOKEN` — رمز عشوائي طويل لإدارة تسجيل webhooks.
 - `WEBHOOK_MASTER_SECRET` — سر عشوائي قوي لا يقل عن 32 محرفاً.
@@ -19,7 +19,7 @@
 لا ترسل هذه القيم في المحادثة أو تضعها في GitHub. لا تستخدم أمثلة placeholder كقيم إنتاج.
 
 ### استيراد مفاتيح المزوّدات من الحزمة المشفّرة
-بعد تحديث نسخة المشروع، شغّل `python scripts/import-provider-secrets.py` من Termux. سيطلب كلمة مرور الحزمة محلياً ويفكها في الذاكرة فقط، ثم يرفع مفاتيح Gemini وGroq وCohere وCloudflare وAccount ID مباشرة إلى Worker Secrets دون عرضها أو إنشاء ملف plaintext. إذا لم يكن رمز Cloudflare الموجود في الحزمة يملك صلاحية `Workers Scripts Write`، سيطلب السكربت رمز إدارة منفصلاً بهذه الصلاحية. أدخل الرمز محلياً فقط؛ لا ترسله في المحادثة.
+بعد تحديث نسخة المشروع، شغّل `python scripts/import-provider-secrets.py` من Termux. سيطلب كلمة مرور الحزمة محلياً ويفكها في الذاكرة فقط، ثم يرفع مفاتيح Gemini وGroq وCohere وCloudflare وAccount ID مباشرة إلى Worker Secrets دون عرضها أو إنشاء ملف plaintext. إذا لم يكن رمز Cloudflare الموجود في الحزمة يملك صلاحية `Workers Scripts Write`، سيطلب السكربت رمز إدارة منفصلاً بصلاحيتي Workers Scripts Read وWorkers Scripts Write على الحساب والـWorker الصحيحين؛ الأولى لفحص الـWorker والثانية لتحديث الأسرار دفعة واحدة. أدخل الرمز محلياً فقط؛ لا ترسله في المحادثة.
 
 ## 2) إنشاء البوتات
 أنشئ أربعة بوتات عبر BotFather، واحتفظ بكل token في Secret مطابق للاسم أعلاه.
