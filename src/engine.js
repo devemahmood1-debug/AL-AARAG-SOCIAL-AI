@@ -109,7 +109,7 @@ async function handleCommand({ db, env, message, ingressAgentId, ownerId }) {
       await replyWithIngressBot(env, ingressAgentId, chatId, `حذفت ${sharedCount} ذكرى مشتركة و${privateCount} ذكرى خاصة. سجل المحادثة نفسه بقي محفوظ.`, message.message_id);
       return true;
     }
-    const targetMatch = command.args.match(/^@?(abu-ahmad|abu-tahseen|abu-janti|abu-diab)\s+(\\d+)$/iu);
+    const targetMatch = command.args.match(/^@?(abu-ahmad|abu-tahseen|abu-janti|abu-diab)\s+(\d+)$/iu);
     if (targetMatch) {
       const target = AGENTS.find(item => item.id === targetMatch[1].toLowerCase());
       const id = Number(targetMatch[2]);
