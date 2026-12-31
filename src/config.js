@@ -20,7 +20,7 @@ export const AGENTS = Object.freeze([
   {
     id: 'abu-janti',
     name: 'أبو جانتي',
-    provider: 'cohere',
+    provider: 'cloudflare',
     tokenKey: 'BOT_TOKEN_ABU_JANTI',
     aliases: ['أبو جانتي', 'ابو جانتي', 'جانتي', 'abu janti', 'abu-janti'],
     style: 'اجتماعي ودافئ وذكي الملاحظة، يلتقط التفاصيل ويعرف كيف يهدّئ النقاش أو يزيد حماسه.',
@@ -29,7 +29,7 @@ export const AGENTS = Object.freeze([
   {
     id: 'abu-diab',
     name: 'أبو دياب',
-    provider: 'cloudflare',
+    provider: 'cohere',
     tokenKey: 'BOT_TOKEN_ABU_DIAB',
     aliases: ['أبو دياب', 'ابو دياب', 'دياب', 'abu diab', 'abu-diab'],
     style: 'هادئ وعملي، يلاحظ التناقضات، يحب التعليقات الذكية القصيرة ويوازن حماس المجموعة.',
