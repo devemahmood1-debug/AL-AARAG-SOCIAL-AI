@@ -69,10 +69,10 @@ async function handleCommand({ db, env, message, ingressAgentId, ownerId }) {
   }
   if (command.name === 'remember') {
     if (!command.args) {
-      await replyWithIngressBot(env, ingressAgentId, chatId, 'للحفظ المشترك: /remember نص\\nوللحفظ لبوت واحد: /remember @abu-ahmad نص (أو @abu-tahseen / @abu-janti / @abu-diab).', message.message_id);
+      await replyWithIngressBot(env, ingressAgentId, chatId, 'للحفظ المشترك: /remember نص\nوللحفظ لبوت واحد: /remember @abu-ahmad نص (أو @abu-tahseen / @abu-janti / @abu-diab).', message.message_id);
       return true;
     }
-    const targetMatch = command.args.match(/^@?(abu-ahmad|abu-tahseen|abu-janti|abu-diab)\\s+([\\s\\S]+)$/iu);
+    const targetMatch = command.args.match(/^@?(abu-ahmad|abu-tahseen|abu-janti|abu-diab)\s+([\s\S]+)$/iu);
     if (targetMatch) {
       const target = AGENTS.find(item => item.id === targetMatch[1].toLowerCase());
       const item = await addAgentMemory(db, memoryChatId, target.id, clampText(targetMatch[2], 600), `${chatId}:${message.message_id}:agent-memory:${target.id}`);
@@ -88,18 +88,18 @@ async function handleCommand({ db, env, message, ingressAgentId, ownerId }) {
     if (targetMatch) {
       const target = AGENTS.find(item => item.id === targetMatch[1].toLowerCase());
       const items = await listAgentMemories(db, memoryChatId, target.id);
-      const body = items.length ? items.slice(0, 20).map(item => `#${item.id} — ${item.content}`).join('\\n') : 'ذاكرته الخاصة لسا فاضية.';
-      await replyWithIngressBot(env, ingressAgentId, chatId, `ذاكرة ${target.name} الخاصة:\\n${body}`, message.message_id);
+      const body = items.length ? items.slice(0, 20).map(item => `#${item.id} — ${item.content}`).join('\n') : 'ذاكرته الخاصة لسا فاضية.';
+      await replyWithIngressBot(env, ingressAgentId, chatId, `ذاكرة ${target.name} الخاصة:\n${body}`, message.message_id);
       return true;
     }
     const shared = await listMemories(db, memoryChatId);
     const sections = [];
-    if (shared.length) sections.push('مشتركة بين الأربعة:\\n' + shared.slice(0, 8).map(item => `#${item.id} — ${item.content}`).join('\\n'));
+    if (shared.length) sections.push('مشتركة بين الأربعة:\n' + shared.slice(0, 8).map(item => `#${item.id} — ${item.content}`).join('\n'));
     for (const target of AGENTS) {
       const items = await listAgentMemories(db, memoryChatId, target.id);
-      sections.push(`${target.name}:\\n` + (items.length ? items.slice(0, 5).map(item => `#${item.id} — ${item.content}`).join('\\n') : 'لا توجد ذكريات خاصة.'));
+      sections.push(`${target.name}:\n` + (items.length ? items.slice(0, 5).map(item => `#${item.id} — ${item.content}`).join('\n') : 'لا توجد ذكريات خاصة.'));
     }
-    await replyWithIngressBot(env, ingressAgentId, chatId, sections.join('\\n\\n') || 'ما في ذكريات محفوظة بعد.', message.message_id);
+    await replyWithIngressBot(env, ingressAgentId, chatId, sections.join('\n\n') || 'ما في ذكريات محفوظة بعد.', message.message_id);
     return true;
   }
   if (command.name === 'forget') {
@@ -109,7 +109,7 @@ async function handleCommand({ db, env, message, ingressAgentId, ownerId }) {
       await replyWithIngressBot(env, ingressAgentId, chatId, `حذفت ${sharedCount} ذكرى مشتركة و${privateCount} ذكرى خاصة. سجل المحادثة نفسه بقي محفوظ.`, message.message_id);
       return true;
     }
-    const targetMatch = command.args.match(/^@?(abu-ahmad|abu-tahseen|abu-janti|abu-diab)\\s+(\\d+)$/iu);
+    const targetMatch = command.args.match(/^@?(abu-ahmad|abu-tahseen|abu-janti|abu-diab)\s+(\\d+)$/iu);
     if (targetMatch) {
       const target = AGENTS.find(item => item.id === targetMatch[1].toLowerCase());
       const id = Number(targetMatch[2]);
