@@ -56,6 +56,22 @@ test('each agent has an isolated persistent personal memory space', async () => 
   db.close();
 });
 
+test('each agent has an isolated persistent personal memory space', async () => {
+  const db = new D1TestDatabase();
+  const ahmad = await addAgentMemory(db, '-1001', 'abu-ahmad', 'محمود يبني مشاريع برمجية بنفسه.');
+  await addAgentMemory(db, '-1001', 'abu-diab', 'محمود يفضّل الحلول العملية.');
+  assert.deepEqual((await listAgentMemories(db, '-1001', 'abu-ahmad')).map(x => x.content), ['محمود يبني مشاريع برمجية بنفسه.']);
+  assert.deepEqual((await listAgentMemories(db, '-1001', 'abu-diab')).map(x => x.content), ['محمود يفضّل الحلول العملية.']);
+  assert.equal((await listAgentMemories(db, '-1001', 'abu-tahseen')).length, 0);
+  const context = await loadConversationContext(db, '-1001', 'مرحبا', {}, 'abu-ahmad');
+  const prompt = makeContextPrompt({ ownerText: 'مرحبا', ...context });
+  assert.match(prompt, /محمود يبني مشاريع برمجية بنفسه/);
+  assert.doesNotMatch(prompt, /محمود يفضّل الحلول العملية/);
+  assert.equal(await forgetAgentMemory(db, '-1001', 'abu-ahmad', ahmad.id), true);
+  assert.equal((await listAgentMemories(db, '-1001', 'abu-ahmad')).length, 0);
+  db.close();
+});
+
 test('there is no rotating first speaker or enforced response order', () => {
   const expected = ['abu-ahmad', 'abu-tahseen', 'abu-janti', 'abu-diab'];
   assert.deepEqual(selectAgents('first message', 1).map(agent => agent.id), expected);
