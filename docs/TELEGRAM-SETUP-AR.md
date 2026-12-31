@@ -8,10 +8,10 @@
 - `CLOUDFLARE_API_TOKEN` — رمز Workers AI API بصلاحيات Workers AI Read أو Workers AI Write.
 - `CLOUDFLARE_ACCOUNT_ID` — معرّف حساب Cloudflare.
 - `COHERE_API_KEY`
-- `BOT_TOKEN_ADAM`
-- `BOT_TOKEN_JOKER`
-- `BOT_TOKEN_LAYAN`
-- `BOT_TOKEN_RAVEN`
+- `BOT_TOKEN_ABU_AHMAD` — توكن بوت أبو أحمد (Gemini).
+- `BOT_TOKEN_ABU_TAHSEEN` — توكن بوت أبو تحسين (Groq).
+- `BOT_TOKEN_ABU_JANTI` — توكن بوت أبو جانتي (Cohere).
+- `BOT_TOKEN_ABU_DIAB` — توكن بوت أبو دياب (Cloudflare).
 - `BOOTSTRAP_CODE` — رمز عشوائي طويل لمرة تسجيل المالك.
 - `ADMIN_TOKEN` — رمز عشوائي طويل لإدارة تسجيل webhooks.
 - `WEBHOOK_MASTER_SECRET` — سر عشوائي قوي لا يقل عن 32 محرفاً.
