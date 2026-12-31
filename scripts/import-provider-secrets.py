@@ -120,10 +120,12 @@ def install_secrets(account_id, token, values):
         "Content-Type": "application/json",
     }
 
-    # Phase 1: read-only check. No secrets are sent in this request.
+    # Phase 1: read-only check. The script-download endpoint returns multipart
+    # Worker content, so use the secrets-list endpoint, which returns JSON names
+    # only (secret values are write-only and are never requested or displayed).
     cloudflare_request(
-        base, "GET", headers, timeout=25,
-        phase="GET preflight (Workers Scripts Read / account / Worker check)"
+        base + "/secrets", "GET", headers, timeout=25,
+        phase="GET secrets preflight (Workers Scripts Read / account / Worker check)"
     )
 
     # Phase 2: one atomic bulk request; no per-secret fallback or loop.
