@@ -1,0 +1,43 @@
+name = "al-aarag-social-ai"
+main = "src/index.js"
+compatibility_date = "2026-12-31"
+workers_dev = true
+
+[ai]
+binding = "AI"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "al-aarag-social-ai"
+database_id = "3597dee6-7ef4-46c5-b952-13aa3f14a321"
+migrations_dir = "migrations"
+
+[[queues.producers]]
+binding = "ROUND_QUEUE"
+queue = "al-aarag-social-ai-jobs"
+
+[[queues.consumers]]
+queue = "al-aarag-social-ai-jobs"
+max_batch_size = 1
+max_batch_timeout = 0
+max_retries = 100
+retry_delay = 60
+max_concurrency = 1
+dead_letter_queue = "al-aarag-social-ai-dead-letter"
+
+[vars]
+# Set this only after the Worker has been deployed and its workers.dev URL is confirmed.
+GEMINI_MODEL = "gemini-3.8-flash"
+GROK_MODEL = "grok-4.7"
+COHERE_MODEL = "command-a-plus-05-2026"
+CLOUDFLARE_MODEL = "@cf/zai-org/glm-4.7-flash"
+MAX_CALLS_PER_PROVIDER_PER_DAY = "8"
+MAX_ESTIMATED_TOKENS_PER_PROVIDER_PER_DAY = "24000"
+MAX_OUTPUT_TOKENS = "90"
+MODEL_TEMPERATURE = "0.72"
+MAX_CONTEXT_MESSAGES = "10"
+MAX_CONTEXT_CHARS = "5200"
+
+[observability]
+enabled = true
+head_sampling_rate = 0.1
