@@ -54,6 +54,8 @@ export async function loadConversationContext(db, chatId, ownerText, env = {}, a
 
   const memoryResult = await db.prepare(`SELECT id, content, created_at FROM memory_items WHERE chat_id = ? ORDER BY id DESC LIMIT 20`).bind(String(chatId)).all();
   const memories = (memoryResult.results || []).reverse();
+  const agentMemoryResult = agentId ? await db.prepare('SELECT id, content, created_at FROM agent_memory_items WHERE chat_id = ? AND agent_id = ? ORDER BY id DESC LIMIT 20').bind(String(chatId), String(agentId)).all() : { results: [] };
+  const agentMemories = (agentMemoryResult.results || []).reverse();
   const agentMemoryResult = agentId
     ? await db.prepare(`SELECT id, content, created_at FROM agent_memory_items WHERE chat_id = ? AND agent_id = ? ORDER BY id DESC LIMIT 20`).bind(String(chatId), String(agentId)).all()
     : { results: [] };
@@ -149,6 +151,28 @@ export async function listAgentMemories(db, chatId, agentId) {
 export async function forgetAgentMemory(db, chatId, agentId, id) {
   const result = await db.prepare('DELETE FROM agent_memory_items WHERE chat_id = ? AND agent_id = ? AND id = ?')
     .bind(String(chatId), String(agentId), Number(id)).run();
+  return Number(result.meta?.changes || 0) > 0;
+}
+export async function forgetAllAgentMemories(db, chatId, agentId = null) {
+  const result = agentId
+    ? await db.prepare('DELETE FROM agent_memory_items WHERE chat_id = ? AND agent_id = ?').bind(String(chatId), String(agentId)).run()
+    : await db.prepare('DELETE FROM agent_memory_items WHERE chat_id = ?').bind(String(chatId)).run();
+  return Number(result.meta?.changes || 0);
+}
+
+
+export async function addAgentMemory(db, chatId, agentId, content, sourceKey = null) {
+  await db.prepare('INSERT OR IGNORE INTO agent_memory_items(chat_id, agent_id, content, source_key) VALUES(?, ?, ?, ?)')
+    .bind(String(chatId), String(agentId), String(content).slice(0, 600), sourceKey).run();
+  if (sourceKey) return db.prepare('SELECT id, agent_id, content, created_at FROM agent_memory_items WHERE agent_id = ? AND source_key = ?').bind(String(agentId), sourceKey).first();
+  return db.prepare('SELECT id, agent_id, content, created_at FROM agent_memory_items WHERE chat_id = ? AND agent_id = ? ORDER BY id DESC LIMIT 1').bind(String(chatId), String(agentId)).first();
+}
+export async function listAgentMemories(db, chatId, agentId) {
+  const result = await db.prepare('SELECT id, agent_id, content, created_at FROM agent_memory_items WHERE chat_id = ? AND agent_id = ? ORDER BY id DESC LIMIT 30').bind(String(chatId), String(agentId)).all();
+  return result.results || [];
+}
+export async function forgetAgentMemory(db, chatId, agentId, id) {
+  const result = await db.prepare('DELETE FROM agent_memory_items WHERE chat_id = ? AND agent_id = ? AND id = ?').bind(String(chatId), String(agentId), Number(id)).run();
   return Number(result.meta?.changes || 0) > 0;
 }
 export async function forgetAllAgentMemories(db, chatId, agentId = null) {
