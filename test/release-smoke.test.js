@@ -17,6 +17,12 @@ test('one ordinary message activates all four distinct providers', () => {
     'BOT_TOKEN_ABU_DIAB'
   ]);
   assert.deepEqual(new Set(AGENTS.map(agent => agent.provider)), new Set(['gemini', 'groq', 'cohere', 'cloudflare']));
+  assert.deepEqual(AGENTS.map(agent => [agent.name, agent.provider]), [
+    ['أبو أحمد', 'gemini'],
+    ['أبو تحسين', 'groq'],
+    ['أبو جانتي', 'cloudflare'],
+    ['أبو دياب', 'cohere']
+  ]);
   assert.equal(selectAgents('hello', 1).length, 4);
 });
 
