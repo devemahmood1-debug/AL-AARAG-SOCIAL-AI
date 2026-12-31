@@ -139,7 +139,7 @@ async function handleCommand({ db, env, message, ingressAgentId, ownerId }) {
       db.prepare(`DELETE FROM round_agent_runs WHERE round_id IN (SELECT id FROM conversation_rounds WHERE chat_id = ?)`).bind(memoryChatId),
       db.prepare('DELETE FROM conversation_rounds WHERE chat_id = ?').bind(memoryChatId),
       db.prepare('DELETE FROM messages WHERE chat_id = ?').bind(memoryChatId),
-      db.prepare('DELETE FROM memory_items WHERE chat_id = ?').bind(memoryChatId),
+      db.prepare('DELETE FROM memory_items WHERE chat_id = ?').bind(memoryChatId),\n      db.prepare('DELETE FROM agent_memory_items WHERE chat_id = ?').bind(memoryChatId),
       db.prepare('DELETE FROM agent_memory_items WHERE chat_id = ?').bind(memoryChatId),
       db.prepare('DELETE FROM turn_counters WHERE chat_id = ?').bind(memoryChatId)
     ]);
