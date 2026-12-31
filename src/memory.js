@@ -128,20 +128,15 @@ export async function nextTurnCounter(db, chatId) {
   return Number(row?.value || 0);
 }
 
-export async function reserveDailyUsage(db, provider, estimatedTokens, env = {}) {
+export async function recordDailyUsage(db, provider, estimatedTokens) {
   const day = new Date().toISOString().slice(0, 10);
-  const maxCalls = Math.max(1, Math.min(100, Number(env.MAX_CALLS_PER_PROVIDER_PER_DAY) || 8));
-  const maxTokens = Math.max(1000, Math.min(100_000, Number(env.MAX_ESTIMATED_TOKENS_PER_PROVIDER_PER_DAY) || 24_000));
-  const reserved = Math.max(1, Math.min(5000, Number(estimatedTokens) || 1));
-  const row = await db.prepare(`INSERT INTO daily_usage(day_utc, provider, requests, estimated_tokens)
-    SELECT ?, ?, 1, ? WHERE ? <= ?
+  const estimated = Math.max(1, Math.min(5000, Number(estimatedTokens) || 1));
+  await db.prepare(`INSERT INTO daily_usage(day_utc, provider, requests, estimated_tokens)
+    VALUES(?, ?, 1, ?)
     ON CONFLICT(day_utc, provider) DO UPDATE SET
       requests = requests + 1,
-      estimated_tokens = estimated_tokens + excluded.estimated_tokens
-    WHERE requests < ? AND estimated_tokens + excluded.estimated_tokens <= ?
-    RETURNING requests, estimated_tokens`)
-    .bind(day, provider, reserved, reserved, maxTokens, maxCalls, maxTokens).first();
-  return row ? { allowed: true, requests: row.requests, estimatedTokens: row.estimated_tokens } : { allowed: false };
+      estimated_tokens = estimated_tokens + excluded.estimated_tokens`)
+    .bind(day, provider, estimated).run();
 }
 
 export async function getDailyUsage(db) {
