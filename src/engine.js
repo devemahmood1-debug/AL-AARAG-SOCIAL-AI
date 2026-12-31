@@ -190,9 +190,9 @@ async function processAgentMessage({ db, env, message, ingressAgentId }) {
 
     try {
       const generated = await generateReply({ env, agent, systemPrompt, userPrompt });
-      reply = String(generated.text || '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, '').trim();
+      reply = String(generated.text || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
 
-      if (/^\\[NO_REPLY\\]$/i.test(reply)) {
+      if (/^\[NO_REPLY\]$/i.test(reply)) {
         await setRoundAgentState(db, conversation.id, run.agent_index, 'skipped');
         await completeRoundIfReady(db, conversation.id);
         return { status: 'skipped', agentId: agent.id };
