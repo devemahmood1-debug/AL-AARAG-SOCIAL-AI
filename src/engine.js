@@ -1,6 +1,6 @@
 import { AGENTS, getAgent } from './config.js';
 import { buildAgentSystemPrompt, clampText, estimateTokens, humanDelayMs, makeContextPrompt, parseCommand, safeEqual } from './guards.js';
-import { addMemory, forgetAllMemories, forgetMemory, getDailyUsage, getSetting, listMemories, loadConversationContext, recordDailyUsage, setSetting } from './memory.js';
+import { addAgentMemory, addMemory, forgetAgentMemory, forgetAllAgentMemories, forgetAllMemories, forgetMemory, getDailyUsage, getSetting, listAgentMemories, listMemories, loadConversationContext, recordDailyUsage, setSetting } from './memory.js';
 import { completeRoundIfReady, createOrLoadRound, listRoundAgents, makeRoundOwnerMessageVisible, markRoundAgentGenerating, markRoundAgentSending, persistRoundAgentDelivery, saveGeneratedReply, setRoundAgentState } from './rounds.js';
 import { generateReply } from './providers.js';
 import { sendText, sendTyping } from './telegram.js';
@@ -34,7 +34,7 @@ async function handleCommand({ db, env, message, ingressAgentId, ownerId }) {
   if (!ownerId || ownerId !== userId) return true;
 
   if (command.name === 'start' || command.name === 'help') {
-    const text = `أوامر المجموعة:\n/bind — ربط المجموعة الخاصة\n/pause — إيقاف الردود\n/resume — تشغيل الردود\n/remember نص — حفظ معلومة ثابتة\n/memory — عرض الذكريات\n/forget رقم أو all — حذف ذكرى أو كل الذكريات\n/status — حالة المحرك والاستهلاك\n/wipe confirm — حذف سجل هذه المحادثة وذكرياتها\n\nللبدء: أرسل /claim CODE في المحادثة الخاصة مع أحد البوتات، ثم /bind داخل مجموعتك.`;
+    const text = `أوامر المجموعة:\n/bind — ربط المجموعة الخاصة\n/pause — إيقاف الردود\n/resume — تشغيل الردود\n/remember نص — حفظ معلومة مشتركة\n/remember @abu-ahmad نص — حفظ ذكرى خاصة لأبو أحمد (وكذلك abu-tahseen وabu-janti وabu-diab)\n/memory — عرض الذكريات\n/memory @abu-ahmad — عرض ذاكرة بوت محدد\n/forget رقم أو all — حذف ذكرى أو كل الذكريات\n/forget @abu-ahmad رقم — حذف ذكرى خاصة\n/status — حالة المحرك والاستهلاك\n/wipe confirm — حذف سجل هذه المحادثة وذكرياتها\n\nللبدء: أرسل /claim CODE في المحادثة الخاصة مع أحد البوتات، ثم /bind داخل مجموعتك.`;
     await replyWithIngressBot(env, ingressAgentId, chatId, text, message.message_id);
     return true;
   }
@@ -69,30 +69,57 @@ async function handleCommand({ db, env, message, ingressAgentId, ownerId }) {
   }
   if (command.name === 'remember') {
     if (!command.args) {
-      await replyWithIngressBot(env, ingressAgentId, chatId, 'اكتبها هيك: /remember المعلومة اللي بدك نحتفظ فيها', message.message_id);
+      await replyWithIngressBot(env, ingressAgentId, chatId, 'للحفظ المشترك: /remember نص\nوللحفظ لبوت واحد: /remember @abu-ahmad نص (أو @abu-tahseen / @abu-janti / @abu-diab).', message.message_id);
+      return true;
+    }
+    const targetMatch = command.args.match(/^@?(abu-ahmad|abu-tahseen|abu-janti|abu-diab)\s+([\s\S]+)$/iu);
+    if (targetMatch) {
+      const target = AGENTS.find(item => item.id === targetMatch[1].toLowerCase());
+      const item = await addAgentMemory(db, memoryChatId, target.id, clampText(targetMatch[2], 600), `${chatId}:${message.message_id}:agent-memory:${target.id}`);
+      await replyWithIngressBot(env, ingressAgentId, chatId, `حفظتها بذاكرة ${target.name} الخاصة، رقم #${item.id}.`, message.message_id);
       return true;
     }
     const item = await addMemory(db, memoryChatId, clampText(command.args, 600), `${chatId}:${message.message_id}:remember`);
-    await replyWithIngressBot(env, ingressAgentId, chatId, `حفظتها بالذاكرة رقم #${item.id}.`, message.message_id);
+    await replyWithIngressBot(env, ingressAgentId, chatId, `حفظتها بالذاكرة المشتركة رقم #${item.id}؛ كل البوتات بيشوفوها.`, message.message_id);
     return true;
   }
   if (command.name === 'memory') {
-    const items = await listMemories(db, memoryChatId);
-    const text = items.length
-      ? items.slice(0, 15).map(item => `#${item.id} — ${item.content}`).join('\n')
-      : 'ما في ذكريات ثابتة محفوظة بعد. فيك تستخدم /remember.';
-    await replyWithIngressBot(env, ingressAgentId, chatId, text, message.message_id);
+    const targetMatch = command.args.match(/^@?(abu-ahmad|abu-tahseen|abu-janti|abu-diab)$/iu);
+    if (targetMatch) {
+      const target = AGENTS.find(item => item.id === targetMatch[1].toLowerCase());
+      const items = await listAgentMemories(db, memoryChatId, target.id);
+      const body = items.length ? items.slice(0, 20).map(item => `#${item.id} — ${item.content}`).join('\n') : 'ذاكرته الخاصة لسا فاضية.';
+      await replyWithIngressBot(env, ingressAgentId, chatId, `ذاكرة ${target.name} الخاصة:\n${body}`, message.message_id);
+      return true;
+    }
+    const shared = await listMemories(db, memoryChatId);
+    const sections = [];
+    if (shared.length) sections.push('مشتركة بين الأربعة:\n' + shared.slice(0, 8).map(item => `#${item.id} — ${item.content}`).join('\n'));
+    for (const target of AGENTS) {
+      const items = await listAgentMemories(db, memoryChatId, target.id);
+      sections.push(`${target.name}:\n` + (items.length ? items.slice(0, 5).map(item => `#${item.id} — ${item.content}`).join('\n') : 'لا توجد ذكريات خاصة.'));
+    }
+    await replyWithIngressBot(env, ingressAgentId, chatId, sections.join('\n\n') || 'ما في ذكريات محفوظة بعد.', message.message_id);
     return true;
   }
   if (command.name === 'forget') {
     if (command.args.toLowerCase() === 'all') {
-      const count = await forgetAllMemories(db, memoryChatId);
-      await replyWithIngressBot(env, ingressAgentId, chatId, `حذفت ${count} ذكرى ثابتة. سجل المحادثة نفسه بقي محفوظ.`, message.message_id);
+      const sharedCount = await forgetAllMemories(db, memoryChatId);
+      const privateCount = await forgetAllAgentMemories(db, memoryChatId);
+      await replyWithIngressBot(env, ingressAgentId, chatId, `حذفت ${sharedCount} ذكرى مشتركة و${privateCount} ذكرى خاصة. سجل المحادثة نفسه بقي محفوظ.`, message.message_id);
+      return true;
+    }
+    const targetMatch = command.args.match(/^@?(abu-ahmad|abu-tahseen|abu-janti|abu-diab)\s+(\d+)$/iu);
+    if (targetMatch) {
+      const target = AGENTS.find(item => item.id === targetMatch[1].toLowerCase());
+      const id = Number(targetMatch[2]);
+      const removed = await forgetAgentMemory(db, memoryChatId, target.id, id);
+      await replyWithIngressBot(env, ingressAgentId, chatId, removed ? `حذفت الذكرى #${id} من ذاكرة ${target.name}.` : 'ما لقيت هالذكرى بذاكرته الخاصة.', message.message_id);
       return true;
     }
     const id = Number(command.args);
     const removed = Number.isInteger(id) && id > 0 ? await forgetMemory(db, memoryChatId, id) : false;
-    await replyWithIngressBot(env, ingressAgentId, chatId, removed ? `حذفت الذكرى #${id}.` : 'ما لقيت هالرقم. استخدم /memory لتشوف الأرقام، أو /forget all لمسحها كلها.', message.message_id);
+    await replyWithIngressBot(env, ingressAgentId, chatId, removed ? `حذفت الذكرى المشتركة #${id}.` : 'ما لقيت هالرقم. استخدم /memory أو /forget all.', message.message_id);
     return true;
   }
   if (command.name === 'status') {
@@ -113,6 +140,7 @@ async function handleCommand({ db, env, message, ingressAgentId, ownerId }) {
       db.prepare('DELETE FROM conversation_rounds WHERE chat_id = ?').bind(memoryChatId),
       db.prepare('DELETE FROM messages WHERE chat_id = ?').bind(memoryChatId),
       db.prepare('DELETE FROM memory_items WHERE chat_id = ?').bind(memoryChatId),
+      db.prepare('DELETE FROM agent_memory_items WHERE chat_id = ?').bind(memoryChatId),
       db.prepare('DELETE FROM turn_counters WHERE chat_id = ?').bind(memoryChatId)
     ]);
     await replyWithIngressBot(env, ingressAgentId, chatId, 'انمسح سجل هالمحادثة وجولاتها وذكرياتها. احتفظت فقط بعلامات منع تكرار تحديثات Telegram حتى ما ترجع رسائل قديمة بعد المسح.', message.message_id);
@@ -129,7 +157,7 @@ async function processAgentMessage({ db, env, message, ingressAgentId }) {
   const ownerText = clampText(message.text, 3500);
   if (!ownerText || (await getSetting(db, 'paused')) === '1') return { status: 'ignored' };
 
-  const contextBeforeMessage = await loadConversationContext(db, chatId, ownerText, env);
+  const contextBeforeMessage = await loadConversationContext(db, chatId, ownerText, env, agent.id);
   const conversation = await createOrLoadRound(db, {
     message,
     ingressAgentId,
@@ -173,7 +201,7 @@ async function processAgentMessage({ db, env, message, ingressAgentId }) {
 
   let reply = run.response_text;
   if (run.status === 'pending') {
-    const context = await loadConversationContext(db, chatId, ownerText, env);
+    const context = await loadConversationContext(db, chatId, ownerText, env, agent.id);
     const systemPrompt = buildAgentSystemPrompt(agent);
     const userPrompt = makeContextPrompt({
       ownerText,

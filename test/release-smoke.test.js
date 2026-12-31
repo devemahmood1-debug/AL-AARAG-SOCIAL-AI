@@ -4,7 +4,7 @@ import { AGENTS } from '../src/config.js';
 import { selectAgents, makeContextPrompt, buildAgentSystemPrompt } from '../src/guards.js';
 import { claimInboundUpdate, claimAgentInboundUpdate, handleTelegramUpdate } from '../src/engine.js';
 import { createOrLoadRound, listRoundAgents } from '../src/rounds.js';
-import { setSetting } from '../src/memory.js';
+import { addAgentMemory, listAgentMemories, loadConversationContext, forgetAgentMemory, setSetting } from '../src/memory.js';
 import { deriveWebhookSecret } from '../src/telegram.js';
 import { D1TestDatabase } from '../test-support/d1.js';
 
@@ -37,6 +37,22 @@ test('each agent has a distinct conversational identity injected into its system
   const instincts = new Set(AGENTS.map(agent => agent.instinct));
   assert.equal(voices.size, 4, 'each agent must have a distinct voice');
   assert.equal(instincts.size, 4, 'each agent must have a distinct conversational instinct');
+});
+
+test('each agent has an isolated persistent personal memory space', async () => {
+  const db = new D1TestDatabase();
+  const ahmad = await addAgentMemory(db, '-1001', 'abu-ahmad', 'محمود يبني مشاريع برمجية بنفسه.');
+  await addAgentMemory(db, '-1001', 'abu-diab', 'محمود يفضّل الحلول العملية.');
+  assert.deepEqual((await listAgentMemories(db, '-1001', 'abu-ahmad')).map(x => x.content), ['محمود يبني مشاريع برمجية بنفسه.']);
+  assert.deepEqual((await listAgentMemories(db, '-1001', 'abu-diab')).map(x => x.content), ['محمود يفضّل الحلول العملية.']);
+  assert.equal((await listAgentMemories(db, '-1001', 'abu-tahseen')).length, 0);
+  const context = await loadConversationContext(db, '-1001', 'مرحبا', {}, 'abu-ahmad');
+  const prompt = makeContextPrompt({ ownerText: 'مرحبا', ...context });
+  assert.match(prompt, /محمود يبني مشاريع برمجية بنفسه/);
+  assert.doesNotMatch(prompt, /محمود يفضّل الحلول العملية/);
+  assert.equal(await forgetAgentMemory(db, '-1001', 'abu-ahmad', ahmad.id), true);
+  assert.equal((await listAgentMemories(db, '-1001', 'abu-ahmad')).length, 0);
+  db.close();
 });
 
 test('there is no rotating first speaker or enforced response order', () => {
