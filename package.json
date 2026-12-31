@@ -1,9 +1,9 @@
 {
   "name": "al-aarag-social-ai",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "Persistent, sequential four-agent Syrian-Levantine Telegram group powered by Gemini, Groq, Cohere and Cloudflare Workers AI, backed by D1 and Queues.",
+  "description": "Persistent, independent concurrent four-agent Syrian-Levantine Telegram group powered by Gemini, Groq, Cohere and Cloudflare Workers AI, backed by D1 and Queues.",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
