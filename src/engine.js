@@ -7,6 +7,17 @@ import { sendText, sendTyping } from './telegram.js';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+function abuDiabFallback(ownerText) {
+  const text = String(ownerText || '').trim();
+  if (/^(مرحبا|مرحباً|هلا|أهلا|اهلا|السلام عليكم|صباح الخير|مسا الخير)[\s!؟.،]*$/u.test(text)) {
+    return 'أهلاً، شو الأخبار؟ كيف ماشي يومك؟';
+  }
+  if (/[؟?]|شو رأيك|ما رأيك|برأيك|بتعتقد|هل /u.test(text)) {
+    return 'خليني أفهم النقطة اللي بدك رأيي فيها بدقة؛ شو أهم تفصيل لازم آخده بالحسبان؟';
+  }
+  return 'أنا معك، بس وضّحلي النقطة شوي حتى أعطيك رأيي بصراحة.';
+}
+
 async function replyWithIngressBot(env, agentId, chatId, text, replyTo) {
   const fallbackAgent = getAgent(agentId) || AGENTS[0];
   return sendText(env, fallbackAgent.id, chatId, text, replyTo);
@@ -207,7 +218,8 @@ async function processAgentMessage({ db, env, message, ingressAgentId }) {
       ownerText,
       ...context,
       currentTelegramMessageId: message.message_id,
-      inactivityHours: conversation.inactivity_hours
+      inactivityHours: conversation.inactivity_hours,
+      agentId: agent.id
     });
     const estimated = estimateTokens(systemPrompt) + estimateTokens(userPrompt);
 
@@ -219,6 +231,23 @@ async function processAgentMessage({ db, env, message, ingressAgentId }) {
     try {
       const generated = await generateReply({ env, agent, systemPrompt, userPrompt });
       reply = String(generated.text || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+
+      // Abu Diab must not silently skip an owner message. If the model still
+      // emits NO_REPLY, give it one focused retry, then use a brief safe reply.
+      if (agent.id === 'abu-diab' && (!reply || /^\[NO_REPLY\]$/i.test(reply))) {
+        try {
+          const retry = await generateReply({
+            env,
+            agent,
+            systemPrompt: `${systemPrompt}\nقاعدة إلزامية: لا تصمت عن رسالة محمود الحالية. أجب بجملة شامية طبيعية ومختصرة، ولا تكتب [NO_REPLY].`,
+            userPrompt: `${userPrompt}\n\nمطلوب منك الآن رد حواري مباشر على رسالة محمود الحالية. لا تستخدم [NO_REPLY].`
+          });
+          reply = String(retry.text || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+        } catch {
+          // A retry failure must not turn a deliberate NO_REPLY into silence.
+        }
+        if (!reply || /^\[NO_REPLY\]$/i.test(reply)) reply = abuDiabFallback(ownerText);
+      }
 
       if (/^\[NO_REPLY\]$/i.test(reply)) {
         await setRoundAgentState(db, conversation.id, run.agent_index, 'skipped');
