@@ -89,7 +89,8 @@ def cloudflare_request(url, method, headers, body=None, timeout=30, phase="reque
             except (UnicodeDecodeError, json.JSONDecodeError):
                 raise RuntimeError(
                     f"{phase} returned a non-JSON response "
-                    f"(HTTP {response.status}; content-type={content_type}; bytes={len(raw)}). "
+                    f"(HTTP {response.status}; final-url={response.geturl()}; "
+                    f"content-type={content_type}; bytes={len(raw)}). "
                     "Response body was suppressed."
                 ) from None
             if not isinstance(payload, dict) or payload.get("success") is not True:
@@ -118,6 +119,7 @@ def install_secrets(account_id, token, values):
     headers = {
         "Authorization": "Bearer " + token,
         "Content-Type": "application/json",
+        "Accept": "application/json",
     }
 
     # Phase 1: read-only check. The script-download endpoint returns multipart
