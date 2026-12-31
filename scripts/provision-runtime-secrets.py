@@ -115,9 +115,31 @@ def api_request(path, method, token, payload=None):
     return result
 
 
+def verify_worker():
+    expected = [
+        {"id": "abu-ahmad", "name": "أبو أحمد", "provider": "gemini"},
+        {"id": "abu-tahseen", "name": "أبو تحسين", "provider": "groq"},
+        {"id": "abu-janti", "name": "أبو جانتي", "provider": "cloudflare"},
+        {"id": "abu-diab", "name": "أبو دياب", "provider": "cohere"},
+    ]
+    try:
+        with urlopen(WORKER_URL + "/", timeout=20) as response:
+            root = json.loads(response.read().decode("utf-8"))
+        with urlopen(WORKER_URL + "/health", timeout=20) as response:
+            health = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError):
+        stop("Deployed Worker health check failed; no runtime secrets were uploaded.")
+    if root.get("agents") != expected:
+        stop("Deployed Worker agent identity check failed; no runtime secrets were uploaded.")
+    if health.get("ok") is not True or health.get("database") != "reachable" or health.get("queue") != "bound":
+        stop("Worker, D1, or Queue health check failed; no runtime secrets were uploaded.")
+    print("WORKER VERIFIED — identities, D1, and Queue are responding.")
+
+
 def main():
     values = load_or_create_vault()
     print("Runtime secrets are held in an encrypted local vault; no plaintext secret file is created.")
+    verify_worker()
     management_token = getpass.getpass("Cloudflare Management API Token (Workers Scripts Read + Edit): ").strip()
     if not management_token:
         stop("No management token supplied.")
