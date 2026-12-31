@@ -9,10 +9,9 @@ import getpass
 import hashlib
 import json
 import re
-import sys
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -73,7 +72,7 @@ def install_secrets(account_id, token, values):
         "Content-Type": "application/json",
     }
 
-    # Read-only preflight: verify account, Worker name, and token access before writes.
+    # The preflight GET and bulk PATCH have distinct read/write permission needs.
     request = Request(base, headers=headers, method="GET")
     try:
         with urlopen(request, timeout=25) as response:
@@ -81,7 +80,7 @@ def install_secrets(account_id, token, values):
             if response.status >= 300 or payload.get("success") is False:
                 raise RuntimeError("Cloudflare Worker preflight failed.")
     except HTTPError as exc:
-        raise PermissionError(exc.code) from None
+        raise PermissionError(f"preflight:{exc.code}") from None
     except URLError:
         raise ConnectionError("Cloudflare preflight network request failed.") from None
 
@@ -102,7 +101,7 @@ def install_secrets(account_id, token, values):
             if response.status >= 300 or payload.get("success") is not True:
                 raise RuntimeError("Cloudflare rejected the bulk secret update.")
     except HTTPError as exc:
-        raise PermissionError(exc.code) from None
+        raise PermissionError(f"bulk_update:{exc.code}") from None
     except URLError:
         raise ConnectionError("Cloudflare bulk secret request failed.") from None
 
@@ -124,7 +123,6 @@ def main():
     if not re.fullmatch(r"[a-fA-F0-9]{32}", account_id):
         stop("Cloudflare Account ID format is unexpected.")
     endpoint = required(cloudflare, "endpoint", "cloudflare")
-    from urllib.parse import urlsplit
     if urlsplit(endpoint).hostname != "api.cloudflare.com":
         stop("Cloudflare endpoint host does not match the expected API host.")
 
@@ -135,10 +133,11 @@ def main():
     values["CLOUDFLARE_ACCOUNT_ID"] = account_id
     print("Validated encrypted bundle: Gemini, Groq, Cohere, Cloudflare.")
     print("Plaintext credentials will not be displayed or written to files.")
+    print("The management token must have Workers Scripts Read and Workers Scripts Write on this account.")
     # The provider inference token is NOT a Worker-management credential.
     # Always request a separate, least-privilege token before making any writes.
     admin_token = getpass.getpass(
-        "أدخل Cloudflare management API Token بصلاحية Workers Scripts Write: "
+        "أدخل Cloudflare management API Token بصلاحية Workers Scripts Read + Write: "
     ).strip()
     if not admin_token:
         stop("No management token supplied; no secrets were changed.")
@@ -146,7 +145,10 @@ def main():
     try:
         install_secrets(account_id, admin_token, values)
     except PermissionError as exc:
-        stop(f"Cloudflare preflight or bulk update rejected (HTTP {exc.args[0] if exc.args else 'unknown'}); inspect Worker/account permissions. No partial per-secret loop was used.")
+        stage, _, status = str(exc).partition(":")
+        if stage == "preflight":
+            stop(f"Cloudflare Worker preflight rejected (HTTP {status}); verify Workers Scripts Read and the account/Worker scope. No secrets were changed.")
+        stop(f"Cloudflare bulk secret update rejected (HTTP {status}); verify Workers Scripts Write and the account/Worker scope. No partial per-secret loop was used.")
     except Exception as exc:
         stop(f"Cloudflare preflight or bulk import failed: {type(exc).__name__}.")
 
