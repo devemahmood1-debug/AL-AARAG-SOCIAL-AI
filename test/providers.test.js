@@ -4,12 +4,12 @@ import { generateReply } from '../src/providers.js';
 
 const base = { systemPrompt: 'system', userPrompt: 'user', maxOutputTokens: 90 };
 
-test('Groq uses its OpenAI-compatible Chat Completions endpoint', async t => {
+test('Groq disables reasoning output and returns the final assistant content', async t => {
   let captured;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     captured = { url: String(url), options };
     return new Response(JSON.stringify({
-      choices: [{ message: { content: 'Groq reply' } }],
+      choices: [{ message: { content: 'Groq reply', reasoning: 'private reasoning' } }],
       usage: { total_tokens: 12 }
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
@@ -22,35 +22,70 @@ test('Groq uses its OpenAI-compatible Chat Completions endpoint', async t => {
   assert.equal(captured.url, 'https://api.groq.com/openai/v1/chat/completions');
   assert.equal(captured.options.headers.Authorization, 'Bearer test-groq-secret');
   assert.equal(JSON.parse(captured.options.body).model, 'openai/gpt-oss-120b');
+  assert.equal(JSON.parse(captured.options.body).include_reasoning, false);
 });
 
-test('Cloudflare Workers AI uses account-scoped REST API and token auth', async t => {
+test('Cloudflare Workers AI uses the native AI binding without an API token', async () => {
   let captured;
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
-    captured = { url: String(url), options };
-    return new Response(JSON.stringify({ success: true, result: { response: 'Cloudflare reply' } }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' }
-    });
-  });
   const result = await generateReply({
     ...base,
     agent: { provider: 'cloudflare' },
     env: {
-      CLOUDFLARE_API_TOKEN: 'test-cloudflare-token',
-      CLOUDFLARE_ACCOUNT_ID: 'account-123',
-      CLOUDFLARE_MODEL: '@cf/google/gemma-4-26b-a4b-it'
+      CLOUDFLARE_MODEL: '@cf/google/gemma-4-26b-a4b-it',
+      AI: { run: async (model, input) => {
+        captured = { model, input };
+        return { response: 'Cloudflare reply' };
+      } }
     }
   });
   assert.equal(result.text, 'Cloudflare reply');
-  assert.equal(
-    captured.url,
-    'https://api.cloudflare.com/client/v4/accounts/account-123/ai/run/@cf/google/gemma-4-26b-a4b-it'
-  );
-  assert.equal(captured.options.headers.Authorization, 'Bearer test-cloudflare-token');
+  assert.equal(captured.model, '@cf/google/gemma-4-26b-a4b-it');
+  assert.equal(captured.input.messages.length, 2);
 });
 
-test('missing provider credentials fail before network access', async t => {
+test('Cloudflare Workers AI accepts OpenAI-compatible binding output', async () => {
+  const result = await generateReply({
+    ...base,
+    agent: { provider: 'cloudflare' },
+    env: {
+      CLOUDFLARE_MODEL: '@cf/google/gemma-4-26b-a4b-it',
+      AI: { run: async () => ({ choices: [{ message: { content: 'Cloudflare OpenAI reply' } }] }) }
+    }
+  });
+  assert.equal(result.text, 'Cloudflare OpenAI reply');
+});
+
+test('Gemini retries one transient 503 response', async t => {
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    if (calls === 1) return new Response(JSON.stringify({ error: { message: 'temporarily unavailable' } }), { status: 503 });
+    return new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: 'Gemini reply' }] } }]
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  const result = await generateReply({
+    ...base,
+    agent: { provider: 'gemini' },
+    env: { GEMINI_API_KEY: 'test-gemini-secret', GEMINI_MODEL: 'gemini-3.5-flash' }
+  });
+  assert.equal(result.text, 'Gemini reply');
+  assert.equal(calls, 2);
+});
+
+test('Cohere response parsing remains unchanged', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
+    message: { content: [{ type: 'text', text: 'Cohere reply' }] }
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  const result = await generateReply({
+    ...base,
+    agent: { provider: 'cohere' },
+    env: { COHERE_API_KEY: 'test-cohere-secret', COHERE_MODEL: 'command-a-03-2025' }
+  });
+  assert.equal(result.text, 'Cohere reply');
+});
+
+test('missing provider credentials or bindings fail before network access', async t => {
   let called = false;
   t.mock.method(globalThis, 'fetch', async () => {
     called = true;
@@ -62,7 +97,11 @@ test('missing provider credentials fail before network access', async t => {
   );
   await assert.rejects(
     generateReply({ ...base, agent: { provider: 'cloudflare' }, env: {} }),
-    /CLOUDFLARE_API_TOKEN is not configured/
+    /CLOUDFLARE_MODEL is not configured/
+  );
+  await assert.rejects(
+    generateReply({ ...base, agent: { provider: 'cloudflare' }, env: { CLOUDFLARE_MODEL: '@cf/google/gemma-4-26b-a4b-it' } }),
+    /AI binding is not configured/
   );
   assert.equal(called, false);
 });
