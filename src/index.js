@@ -3,7 +3,7 @@ import { authorizeAdmin, handleTelegramUpdate } from './engine.js';
 import { safeEqual } from './guards.js';
 import { deriveWebhookSecret, registerAllWebhooks } from './telegram.js';
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const MAX_WEBHOOK_BYTES = 64 * 1024;
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
