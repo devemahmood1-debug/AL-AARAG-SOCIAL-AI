@@ -118,28 +118,21 @@ def main():
     values["CLOUDFLARE_ACCOUNT_ID"] = account_id
     print("Validated encrypted bundle: Gemini, Groq, Cohere, Cloudflare.")
     print("Plaintext credentials will not be displayed or written to files.")
-    admin_token = cf_token
+    # The provider inference token is NOT a Worker-management credential.
+    # Always request a separate, least-privilege token before making any writes.
+    admin_token = getpass.getpass(
+        "أدخل Cloudflare management API Token بصلاحية Workers Scripts Write: "
+    ).strip()
+    if not admin_token:
+        stop("No management token supplied; no secrets were changed.")
+
     first_name = next(iter(values))
     try:
         put_secret(account_id, admin_token, first_name, values[first_name])
     except PermissionError as exc:
-        if exc.args and exc.args[0] == 403:
-            print("The bundled Cloudflare token cannot manage Worker Secrets.")
-        elif exc.args and exc.args[0] == 401:
-            print("The bundled Cloudflare token cannot authenticate as a Worker management token.")
-        else:
-            stop(f"Cloudflare secret import failed (HTTP {exc.args[0] if exc.args else 'unknown'}).")
-        admin_token = getpass.getpass(
-            "أدخل Cloudflare management API Token بصلاحية Workers Scripts Write: "
-        ).strip()
-        if not admin_token:
-            stop("No management token supplied.")
-        try:
-            put_secret(account_id, admin_token, first_name, values[first_name])
-        except PermissionError as retry:
-            stop(f"Management token rejected (HTTP {retry.args[0] if retry.args else 'unknown'}).")
+        stop(f"Cloudflare management token rejected (HTTP {exc.args[0] if exc.args else 'unknown'}); no secrets were confirmed installed.")
     except Exception as exc:
-        stop(f"Cloudflare import failed: {type(exc).__name__}")
+        stop(f"Cloudflare import failed before confirmation: {type(exc).__name__}")
 
     print("Installed 1/5 secrets.")
     for name, value in list(values.items())[1:]:
