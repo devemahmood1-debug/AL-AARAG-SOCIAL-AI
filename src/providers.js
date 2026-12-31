@@ -79,7 +79,6 @@ function extractCloudflare(body) {
 }
 
 export async function generateReply({ env, agent, systemPrompt, userPrompt, maxOutputTokens }) {
-  const maxTokens = Math.max(180, Math.min(512, Number(maxOutputTokens) || 256));
   const configuredTemperature = Number(env.MODEL_TEMPERATURE);
   const temperature = Number.isFinite(configuredTemperature) ? Math.max(0, Math.min(1.2, configuredTemperature)) : 0.82;
 
@@ -92,7 +91,6 @@ export async function generateReply({ env, agent, systemPrompt, userPrompt, maxO
       body: JSON.stringify({
         model,
         messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
-        max_completion_tokens: maxTokens,
         temperature,
         include_reasoning: false,
         reasoning_effort: 'low',
@@ -113,7 +111,7 @@ export async function generateReply({ env, agent, systemPrompt, userPrompt, maxO
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: { maxOutputTokens: maxTokens, temperature }
+        generationConfig: { temperature, thinkingConfig: { thinkingLevel: 'LOW' } }
       })
     }, { timeoutMs: 45_000, retries: 1 });
     const text = extractGemini(body);
@@ -130,7 +128,6 @@ export async function generateReply({ env, agent, systemPrompt, userPrompt, maxO
       body: JSON.stringify({
         model,
         messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
-        max_tokens: maxTokens,
         temperature,
         stream: false
       })
@@ -148,7 +145,6 @@ export async function generateReply({ env, agent, systemPrompt, userPrompt, maxO
     }
     const result = await env.AI.run(model, {
       messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }],
-      max_tokens: maxTokens,
       temperature
     });
     const text = extractCloudflare(result);
