@@ -191,7 +191,7 @@ async function processConversation({ db, env, message, ingressAgentId }) {
         roundIndex: run.agent_index,
         roundSize: runs.length
       });
-      const maxOutputTokens = Math.max(65, Math.min(110, Number(env.MAX_OUTPUT_TOKENS) || 90));
+      const maxOutputTokens = Math.max(180, Math.min(512, Number(env.MAX_OUTPUT_TOKENS) || 256));
       const estimated = estimateTokens(systemPrompt) + estimateTokens(userPrompt) + maxOutputTokens;
 
       // Usage is recorded for visibility only; it never blocks a provider call.

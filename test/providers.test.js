@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateReply } from '../src/providers.js';
 
-const base = { systemPrompt: 'system', userPrompt: 'user', maxOutputTokens: 90 };
+const base = { systemPrompt: 'system', userPrompt: 'user', maxOutputTokens: 256 };
 
 test('Groq disables reasoning output and returns the final assistant content', async t => {
   let captured;
@@ -23,6 +23,8 @@ test('Groq disables reasoning output and returns the final assistant content', a
   assert.equal(captured.options.headers.Authorization, 'Bearer test-groq-secret');
   assert.equal(JSON.parse(captured.options.body).model, 'openai/gpt-oss-120b');
   assert.equal(JSON.parse(captured.options.body).include_reasoning, false);
+  assert.equal(JSON.parse(captured.options.body).reasoning_effort, 'low');
+  assert.equal(JSON.parse(captured.options.body).max_completion_tokens, 256);
 });
 
 test('Cloudflare Workers AI uses the native AI binding without an API token', async () => {
@@ -41,6 +43,7 @@ test('Cloudflare Workers AI uses the native AI binding without an API token', as
   assert.equal(result.text, 'Cloudflare reply');
   assert.equal(captured.model, '@cf/google/gemma-4-26b-a4b-it');
   assert.equal(captured.input.messages.length, 2);
+  assert.equal(captured.input.max_tokens, 256);
 });
 
 test('Cloudflare Workers AI accepts OpenAI-compatible binding output', async () => {
@@ -53,6 +56,19 @@ test('Cloudflare Workers AI accepts OpenAI-compatible binding output', async () 
     }
   });
   assert.equal(result.text, 'Cloudflare OpenAI reply');
+});
+
+
+test('Cloudflare Workers AI accepts generated_text output', async () => {
+  const result = await generateReply({
+    ...base,
+    agent: { provider: 'cloudflare' },
+    env: {
+      CLOUDFLARE_MODEL: '@cf/google/gemma-4-26b-a4b-it',
+      AI: { run: async () => ({ generated_text: 'Cloudflare generated text' }) }
+    }
+  });
+  assert.equal(result.text, 'Cloudflare generated text');
 });
 
 test('Gemini retries one transient 503 response', async t => {

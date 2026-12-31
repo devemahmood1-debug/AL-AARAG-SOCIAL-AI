@@ -58,14 +58,28 @@ function extractGroq(body) {
 
 function extractCloudflare(body) {
   const result = body?.result ?? body;
-  const text = result?.response ||
-    result?.choices?.[0]?.message?.content ||
-    result?.output?.[0]?.content?.[0]?.text;
-  return typeof text === 'string' ? text.trim() : '';
+  const candidates = [
+    result?.response,
+    result?.output_text,
+    result?.generated_text,
+    result?.text,
+    result?.choices?.[0]?.message?.content,
+    result?.output?.[0]?.content?.[0]?.text,
+    result?.result?.response,
+    result?.data?.response
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+    if (Array.isArray(candidate)) {
+      const joined = candidate.map(part => typeof part === 'string' ? part : part?.text || '').join('').trim();
+      if (joined) return joined;
+    }
+  }
+  return '';
 }
 
 export async function generateReply({ env, agent, systemPrompt, userPrompt, maxOutputTokens }) {
-  const maxTokens = Math.max(64, Math.min(220, Number(maxOutputTokens) || 160));
+  const maxTokens = Math.max(180, Math.min(512, Number(maxOutputTokens) || 256));
   const configuredTemperature = Number(env.MODEL_TEMPERATURE);
   const temperature = Number.isFinite(configuredTemperature) ? Math.max(0, Math.min(1.2, configuredTemperature)) : 0.82;
 
@@ -81,6 +95,7 @@ export async function generateReply({ env, agent, systemPrompt, userPrompt, maxO
         max_completion_tokens: maxTokens,
         temperature,
         include_reasoning: false,
+        reasoning_effort: 'low',
         stream: false
       })
     });
