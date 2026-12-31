@@ -10,8 +10,8 @@
 - `COHERE_API_KEY`
 - `BOT_TOKEN_ABU_AHMAD` — توكن بوت أبو أحمد (Gemini).
 - `BOT_TOKEN_ABU_TAHSEEN` — توكن بوت أبو تحسين (Groq).
-- `BOT_TOKEN_ABU_JANTI` — توكن بوت أبو جانتي (Cohere).
-- `BOT_TOKEN_ABU_DIAB` — توكن بوت أبو دياب (Cloudflare).
+- `BOT_TOKEN_ABU_JANTI` — توكن بوت أبو جانتي (Cloudflare Workers AI).
+- `BOT_TOKEN_ABU_DIAB` — توكن بوت أبو دياب (Cohere).
 - `BOOTSTRAP_CODE` — رمز عشوائي طويل لمرة تسجيل المالك.
 - `ADMIN_TOKEN` — رمز عشوائي طويل لإدارة تسجيل webhooks.
 - `WEBHOOK_MASTER_SECRET` — سر عشوائي قوي لا يقل عن 32 محرفاً.
