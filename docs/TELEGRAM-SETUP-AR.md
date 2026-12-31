@@ -4,7 +4,9 @@
 من Cloudflare Dashboard افتح Worker باسم `al-aarag-social-ai` ثم Settings → Variables and Secrets وأضف القيم التالية كـ Secrets:
 
 - `GEMINI_API_KEY`
-- `GROK_API_KEY`
+- `GROQ_API_KEY`
+- `CLOUDFLARE_API_TOKEN` — رمز Workers AI API بصلاحيات Workers AI Read أو Workers AI Write.
+- `CLOUDFLARE_ACCOUNT_ID` — معرّف حساب Cloudflare.
 - `COHERE_API_KEY`
 - `BOT_TOKEN_ADAM`
 - `BOT_TOKEN_JOKER`
