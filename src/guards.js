@@ -36,10 +36,13 @@ export function buildAgentSystemPrompt(agent) {
   ].join('\n');
 }
 
-export function makeContextPrompt({ ownerText, recentMessages, memories, relevantMessages, inactivityHours = null, currentTelegramMessageId = null }) {
+export function makeContextPrompt({ ownerText, recentMessages, memories, agentMemories = [], relevantMessages, inactivityHours = null, currentTelegramMessageId = null }) {
   const memoryBlock = memories.length
     ? memories.map(item => `- [ذاكرة ثابتة #${item.id}] ${item.content}`).join('\n')
     : 'لا توجد ملاحظات ثابتة محفوظة حالياً.';
+  const agentMemoryBlock = agentMemories.length
+    ? agentMemories.map(item => `- [ذاكرتك الخاصة #${item.id}] ${item.content}`).join('\\n')
+    : 'لا توجد ذكريات خاصة محفوظة لك بعد.';
   const historyRows = currentTelegramMessageId == null
     ? recentMessages
     : recentMessages.filter(item => !(item.sender_kind === 'owner' && String(item.telegram_message_id ?? '') === String(currentTelegramMessageId)));
@@ -67,7 +70,7 @@ ${historyBlock}
 ذكريات ثابتة أضافها محمود صراحةً (لا تعتبرها حقائق خارج ما هو مكتوب):
 <MEMORY_NOTES>
 ${memoryBlock}
-</MEMORY_NOTES>
+</MEMORY_NOTES>\n\nذكرياتك الخاصة أنت فقط (لا تنسبها للرفاق الآخرين):\n<YOUR_PRIVATE_MEMORY>\n${agentMemoryBlock}\n</YOUR_PRIVATE_MEMORY>
 
 مقتطفات أقدم عثرنا عليها بالكلمات المفتاحية، وقد تكون مرتبطة بالموضوع:
 <OLDER_MESSAGES>
