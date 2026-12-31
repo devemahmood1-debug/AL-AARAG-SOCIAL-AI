@@ -5,7 +5,7 @@
 | الشخصية | المزوّد |
 |---|---|
 | آدم | Google Gemini |
-| جوكر | xAI Grok |
+| جوكر | Groq |
 | ليان | Cohere |
 | ريفن | Cloudflare Workers AI |
 
@@ -21,7 +21,7 @@
 - Cloudflare Worker يستقبل Telegram webhooks.
 - Cloudflare Queues تفصل قبول webhook عن معالجة الجولة.
 - D1 يخزن الرسائل والذاكرة وحالة كل وكيل لمنع تكرار المعالجة قدر الإمكان.
-- Workers AI binding يشغّل ريفن؛ بقية المزوّدات عبر HTTPS APIs.
+- Gemini وGroq وCohere عبر HTTPS APIs؛ ريفن يستخدم Workers AI REST API بمفتاح مخصص وAccount ID محفوظين في Cloudflare Secrets.
 - Queue delivery at-least-once؛ لا توجد exactly-once transaction بين D1 وTelegram أو مزوّدات AI.
 
 ## تشغيل محلي
@@ -39,6 +39,14 @@ Android/Termux ARM64 لا يدعم حزمة `workerd` المستخدمة بوا�
 ## إعداد الإنتاج
 راجع [دليل Telegram](docs/TELEGRAM-SETUP-AR.md) و[المعمارية](docs/ARCHITECTURE.md).
 لا تضع مفاتيح API أو Telegram bot tokens في Git. أضفها كـ Cloudflare Worker Secrets فقط.
+
+## مزوّدو النماذج
+- آدم: Gemini (`GEMINI_API_KEY`)
+- جوكر: Groq (`GROQ_API_KEY`)
+- ليان: Cohere (`COHERE_API_KEY`)
+- ريفن: Cloudflare Workers AI (`CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`)
+
+أسماء النماذج الافتراضية مضبوطة في `wrangler.toml`. لا توجد أسرار فعلية في هذا الملف.
 
 ## الحالة عند الإصدار 0.3.0
 - اختبارات الوحدة والتكامل المحلية: 39 ناجحة.
