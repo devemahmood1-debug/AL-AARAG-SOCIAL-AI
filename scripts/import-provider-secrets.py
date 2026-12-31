@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""Import encrypted provider credentials directly into Cloudflare Worker Secrets.
+"""Import encrypted provider credentials into one Cloudflare Worker in a single bulk request.
 
-The encrypted source bundle and all plaintext credentials stay on this device.
-No secret values are printed or written to disk.
+Plaintext credentials remain in memory and are never printed or written to disk.
 """
 import base64
 import getpass
 import hashlib
 import json
 import re
-import sys
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 from cryptography.fernet import Fernet, InvalidToken
 
 SOURCE = Path.home() / "reel_work" / "ai_design_test" / "mahmoud_ai_video_keys.enc"
 SCRIPT_NAME = "al-aarag-social-ai"
+# Confirmed by the owner from the Cloudflare dashboard on 2026-12-31.
+TARGET_ACCOUNT_ID = "b286f378165411c99ed4c05b9230f31c"
 EXPECTED = ("gemini", "groq", "cohere", "cloudflare")
 
 
@@ -61,6 +61,43 @@ def required(item, field, label):
     return value.strip()
 
 
+def safe_api_errors(exc):
+    """Extract only Cloudflare numeric error codes; never print error text or secrets."""
+    try:
+        payload = json.loads(exc.read().decode("utf-8", errors="replace"))
+        errors = payload.get("errors", []) if isinstance(payload, dict) else []
+        parts = []
+        for item in errors[:4]:
+            code = item.get("code", "unknown")
+            # Do not expose Cloudflare error text; numeric codes are sufficient for diagnosis.
+
+
+            parts.append(str(code))
+        return "; ".join(parts) if parts else "Cloudflare returned no structured error details."
+    except Exception:
+        return "Cloudflare error response could not be parsed safely."
+
+
+def cloudflare_request(url, method, headers, body=None, timeout=30, phase="request"):
+    request = Request(url, data=body, headers=headers, method=method)
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            raw = response.read()
+            payload = json.loads(raw.decode("utf-8")) if raw else {}
+            if not isinstance(payload, dict) or payload.get("success") is not True:
+                errors = payload.get("errors", []) if isinstance(payload, dict) else []
+                detail = "; ".join(
+                    str(e.get("code", "unknown")) for e in errors[:4]
+                ) or "No structured error codes."
+                raise RuntimeError(f"{phase} rejected: {detail}")
+            return payload
+    except HTTPError as exc:
+        detail = safe_api_errors(exc)
+        raise RuntimeError(f"{phase} failed (HTTP {exc.code}): {detail}") from None
+    except URLError:
+        raise RuntimeError(f"{phase} failed: network connection error.") from None
+
+
 def install_secrets(account_id, token, values):
     base = (
         "https://api.cloudflare.com/client/v4/accounts/"
@@ -73,38 +110,22 @@ def install_secrets(account_id, token, values):
         "Content-Type": "application/json",
     }
 
-    # Read-only preflight: verify account, Worker name, and token access before writes.
-    request = Request(base, headers=headers, method="GET")
-    try:
-        with urlopen(request, timeout=25) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-            if response.status >= 300 or payload.get("success") is False:
-                raise RuntimeError("Cloudflare Worker preflight failed.")
-    except HTTPError as exc:
-        raise PermissionError(exc.code) from None
-    except URLError:
-        raise ConnectionError("Cloudflare preflight network request failed.") from None
+    # Phase 1: read-only check. No secrets are sent in this request.
+    cloudflare_request(
+        base, "GET", headers, timeout=25,
+        phase="GET preflight (Workers Scripts Read / account / Worker check)"
+    )
 
-    # Cloudflare bulk secret patch creates one version with all changes included.
+    # Phase 2: one atomic bulk request; no per-secret fallback or loop.
     secrets = {
         name: {"name": name, "type": "secret_text", "text": value}
         for name, value in values.items()
     }
-    request = Request(
-        base + "/secrets-bulk",
-        data=json.dumps({"secrets": secrets}).encode(),
-        headers=headers,
-        method="PATCH",
+    body = json.dumps({"secrets": secrets}).encode("utf-8")
+    cloudflare_request(
+        base + "/secrets-bulk", "PATCH", headers, body=body, timeout=45,
+        phase="PATCH secrets-bulk (Workers Scripts Edit check)"
     )
-    try:
-        with urlopen(request, timeout=45) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-            if response.status >= 300 or payload.get("success") is not True:
-                raise RuntimeError("Cloudflare rejected the bulk secret update.")
-    except HTTPError as exc:
-        raise PermissionError(exc.code) from None
-    except URLError:
-        raise ConnectionError("Cloudflare bulk secret request failed.") from None
 
 
 def main():
@@ -120,38 +141,38 @@ def main():
         values[secret_name] = required(bundle[provider], "api_key", provider)
 
     cloudflare = bundle["cloudflare"]
-    account_id = required(cloudflare, "account_id", "cloudflare")
-    if not re.fullmatch(r"[a-fA-F0-9]{32}", account_id):
-        stop("Cloudflare Account ID format is unexpected.")
+    bundle_account_id = required(cloudflare, "account_id", "cloudflare")
+    if not re.fullmatch(r"[a-fA-F0-9]{32}", bundle_account_id):
+        stop("Cloudflare Account ID in encrypted bundle has an unexpected format.")
     endpoint = required(cloudflare, "endpoint", "cloudflare")
-    from urllib.parse import urlsplit
     if urlsplit(endpoint).hostname != "api.cloudflare.com":
         stop("Cloudflare endpoint host does not match the expected API host.")
 
     cf_token = values["CLOUDFLARE_API_TOKEN"]
     if re.fullmatch(r"[a-fA-F0-9]{37}", cf_token):
-        stop("Cloudflare credential looks like a Global API Key, not an API Token. Obtain a Workers AI API Token before importing.")
+        stop("Cloudflare credential looks like a Global API Key, not an API Token. No secrets were changed.")
 
-    values["CLOUDFLARE_ACCOUNT_ID"] = account_id
+    values["CLOUDFLARE_ACCOUNT_ID"] = TARGET_ACCOUNT_ID
     print("Validated encrypted bundle: Gemini, Groq, Cohere, Cloudflare.")
+    if bundle_account_id.lower() != TARGET_ACCOUNT_ID.lower():
+        print("Bundle account differs from the dashboard-confirmed target.")
+        print("Using the dashboard-confirmed account ID for this Worker upload.")
+        print("Note: the Cloudflare Workers AI inference credential is from the bundle; its validity for the target account is not verified by this import.")
     print("Plaintext credentials will not be displayed or written to files.")
-    # The provider inference token is NOT a Worker-management credential.
-    # Always request a separate, least-privilege token before making any writes.
+
     admin_token = getpass.getpass(
-        "أدخل Cloudflare management API Token بصلاحية Workers Scripts Write: "
+        "أدخل Cloudflare management API Token (Workers Scripts Read + Edit): "
     ).strip()
     if not admin_token:
         stop("No management token supplied; no secrets were changed.")
 
     try:
-        install_secrets(account_id, admin_token, values)
-    except PermissionError as exc:
-        stop(f"Cloudflare preflight or bulk update rejected (HTTP {exc.args[0] if exc.args else 'unknown'}); inspect Worker/account permissions. No partial per-secret loop was used.")
+        install_secrets(TARGET_ACCOUNT_ID, admin_token, values)
     except Exception as exc:
-        stop(f"Cloudflare preflight or bulk import failed: {type(exc).__name__}.")
+        stop(f"{exc} No success was reported; inspect the phase and error above. No per-secret fallback was used.")
 
-    print("IMPORT COMPLETE — all 5 Worker Secrets submitted in one bulk operation.")
-    print("The source .enc file was not modified; no plaintext key file was created.")
+    print("IMPORT COMPLETE — the 5 secrets were accepted in one bulk operation.")
+    print("The encrypted source file was not modified; no plaintext key file was created.")
 
 
 if __name__ == "__main__":
