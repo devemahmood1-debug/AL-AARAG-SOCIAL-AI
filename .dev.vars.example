@@ -1,19 +1,19 @@
 # Copy this file to .dev.vars for local testing. Never commit real values.
-# Cloudflare secrets (recommended for production) should be set with `wrangler secret put`.
+# Production credentials belong in Cloudflare Worker Secrets.
 
-GROK_API_KEY=replace_with_your_xai_api_key
+GROQ_API_KEY=replace_with_your_groq_api_key
 GEMINI_API_KEY=replace_with_your_google_ai_studio_key
 COHERE_API_KEY=replace_with_your_cohere_api_key
+CLOUDFLARE_API_TOKEN=replace_with_workers_ai_api_token
+CLOUDFLARE_ACCOUNT_ID=replace_with_cloudflare_account_id
 
 BOT_TOKEN_ADAM=replace_with_adam_telegram_bot_token
 BOT_TOKEN_JOKER=replace_with_joker_telegram_bot_token
 BOT_TOKEN_LAYAN=replace_with_layan_telegram_bot_token
 BOT_TOKEN_RAVEN=replace_with_raven_telegram_bot_token
 
-# Generate strong random values locally. Keep both secret and private.
 BOOTSTRAP_CODE=replace_with_one_time_random_claim_code
 ADMIN_TOKEN=replace_with_long_random_admin_token
 WEBHOOK_MASTER_SECRET=replace_with_at_least_32_random_characters
 
-# After deployment, set this to the exact HTTPS Worker URL.
 PUBLIC_BASE_URL=https://replace-me.workers.dev

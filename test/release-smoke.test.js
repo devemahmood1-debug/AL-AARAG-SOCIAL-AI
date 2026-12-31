@@ -9,7 +9,7 @@ import { D1TestDatabase } from '../test-support/d1.js';
 
 test('one ordinary message activates all four distinct providers', () => {
   assert.equal(AGENTS.length, 4);
-  assert.deepEqual(new Set(AGENTS.map(agent => agent.provider)), new Set(['gemini', 'grok', 'cohere', 'cloudflare']));
+  assert.deepEqual(new Set(AGENTS.map(agent => agent.provider)), new Set(['gemini', 'groq', 'cohere', 'cloudflare']));
   assert.equal(selectAgents('hello', 1).length, 4);
 });
 

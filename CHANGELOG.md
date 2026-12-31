@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — provider alignment
+- Replaced the Joker xAI/Grok adapter with Groq Chat Completions (`openai/gpt-oss-120b`).
+- Switched Raven to the authenticated Workers AI REST endpoint using the imported Cloudflare token and Account ID.
+- Aligned model defaults with the encrypted bundle metadata; credentials remain outside GitHub.
+- Added provider-adapter tests for request URLs, authentication headers, payloads, and response parsing.
+
+
 ## 0.3.0 — 2026-12-31
 
 - Moved webhook processing from `ctx.waitUntil` to Cloudflare Queues.
