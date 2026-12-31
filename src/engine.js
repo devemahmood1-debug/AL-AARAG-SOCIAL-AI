@@ -11,7 +11,7 @@ async function generateWhileTyping({ env, agent, chatId, systemPrompt, userPromp
   await sendTyping(env, agent.id, chatId).catch(() => null);
   const pulse = setInterval(() => { sendTyping(env, agent.id, chatId).catch(() => null); }, 4000);
   try {
-    return await generateReply({ env, agent, systemPrompt, userPrompt, maxOutputTokens });
+    return await generateReply({ env, agent, systemPrompt, userPrompt });
   } finally {
     clearInterval(pulse);
   }
@@ -197,8 +197,8 @@ async function processConversation({ db, env, message, ingressAgentId }) {
       await recordDailyUsage(db, agent.provider, estimated);
       await markRoundAgentGenerating(db, round.id, run.agent_index);
       try {
-        const generated = await generateWhileTyping({ env, agent, chatId, systemPrompt, userPrompt, maxOutputTokens });
-        reply = String(generated.text || '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, '').trim();
+        const generated = await generateWhileTyping({ env, agent, chatId, systemPrompt, userPrompt });
+      reply = String(generated.text || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
         if (!reply) throw new Error('Empty generated reply');
         await saveGeneratedReply(db, round.id, run.agent_index, reply);
       } catch (error) {
